@@ -52,6 +52,13 @@ import com.celestiallemon.lagrange.ui.components.SwitchRow
 import com.celestiallemon.lagrange.ui.theme.Spacing
 import com.celestiallemon.lagrange.ui.theme.Tone
 
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import com.celestiallemon.lagrange.ui.theme.NumberStyles
+import java.util.Locale
+
 private val isoDays = listOf(1 to "Mon", 2 to "Tue", 3 to "Wed", 4 to "Thu", 5 to "Fri", 6 to "Sat", 7 to "Sun")
 
 private fun Context.notificationsAllowed(): Boolean =
@@ -162,6 +169,24 @@ internal fun DigestSettingsCard(prefs: UserPrefs, vm: DigestSettingsViewModel) {
                     TextButton(onClick = { if (allowed) vm.sendPreviewDigest(DigestKind.WEEKLY) else askPermission(0) }) { Text("Weekly") }
                 },
             )
+        }
+    }
+}
+
+private fun formatMinuteOfDay(minute: Int): String {
+    val m = minute.coerceIn(0, 1439)
+    return String.format(Locale.US, "%02d:%02d", m / 60, m % 60)
+}
+
+/** A time of day with 15-minute steps either side. */
+@Composable
+private fun TimeStepperRow(label: String, minuteOfDay: Int, onStep: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
+            FilledTonalIconButton(onClick = { onStep(-15) }) { Icon(Icons.Outlined.Remove, "15 minutes earlier") }
+            Text(formatMinuteOfDay(minuteOfDay), style = NumberStyles.stat)
+            FilledTonalIconButton(onClick = { onStep(15) }) { Icon(Icons.Outlined.Add, "15 minutes later") }
         }
     }
 }

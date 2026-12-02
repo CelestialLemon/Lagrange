@@ -15,7 +15,7 @@ data class CatalogApp(
     val category: AppCategory,
     val confirmed: Boolean,
     val recentOpens: Long,
-}
+)
 
 /** The app list used for categorization: every launchable app plus anything already seen in usage events. */
 class AppCatalogRepository(
