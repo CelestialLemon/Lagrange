@@ -16,11 +16,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.BedtimeOff
 import androidx.compose.material.icons.outlined.DataUsage
-import androidx.compose.material.icons.outlined.GppGood
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsNone
@@ -89,28 +87,6 @@ fun PermissionList(health: PermissionHealth, compact: Boolean, onChanged: () -> 
         RestrictedSettingsHint { context.launch(PermissionHealthChecker.appInfoIntent(context)) }
         if (compact) return@RowGroup
         PermissionRow(
-            icon = Icons.Outlined.AccessibilityNew,
-            title = "Accessibility (gentle friction)",
-            body = when {
-                health.advancedProtection == Check.YES && !health.accessibilityEnabled ->
-                    "Blocked while Android Advanced Protection is on. Analytics still work without it."
-                health.accessibilityConnected ->
-                    "Connected. Observes foreground app switches only (never screen content) for calm launch pauses and timers."
-                health.accessibilityEnabled ->
-                    "Enabled in Android Settings, waiting for the system to bind the service."
-                else ->
-                    "Needed for real-time launch pauses, soft session timers and nudges. Analytics work without it."
-            },
-            state = when {
-                health.accessibilityConnected -> "Connected" to status.good
-                health.accessibilityEnabled -> "Enabled" to status.warn
-                else -> "Off" to status.neutral
-            },
-            action = if (health.accessibilityConnected) null else "Open settings" to {
-                context.launch(PermissionHealthChecker.accessibilityIntent())
-            },
-        )
-        PermissionRow(
             icon = Icons.Outlined.NotificationsNone,
             title = "Notifications",
             body = "For digests and coverage-gap alerts.",
@@ -127,21 +103,6 @@ fun PermissionList(health: PermissionHealth, compact: Boolean, onChanged: () -> 
                 Check.UNKNOWN -> "Unknown" to status.neutral
             },
             action = if (health.hibernationExempt == Check.YES) null else "Fix" to { context.launch(PermissionHealthChecker.hibernationIntent(context)) },
-        )
-        PermissionRow(
-            icon = Icons.Outlined.GppGood,
-            title = "Advanced Protection",
-            body = when (health.advancedProtection) {
-                Check.YES -> "On. Android restricts accessibility access to verified accessibility tools, so gentle friction may be unavailable. Analytics are unaffected."
-                Check.NO -> "Off. Nothing restricts Lagrange's services."
-                Check.UNKNOWN -> "Android didn't say whether Advanced Protection is on."
-            },
-            state = when (health.advancedProtection) {
-                Check.YES -> "On" to status.warn
-                Check.NO -> "Off" to status.good
-                Check.UNKNOWN -> "Unknown" to status.neutral
-            },
-            action = null,
         )
         BatteryRow(health.batteryUnrestricted, status.good, status.neutral) { want ->
             context.launch(

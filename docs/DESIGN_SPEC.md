@@ -1,5 +1,8 @@
 # Lagrange — Design Specification (v2)
 
+> Historical design reference: Friction, accessibility overlays, Snooze and the Focus Boost tile were retired. See the README for current behavior.
+
+
 > **App Name:** Lagrange  
 > **Application ID:** `com.celestiallemon.lagrange`  
 > **Status:** Draft v2 (incorporating Opus 5.5 & Sol 6.2 reviews + Android 17 updates)  

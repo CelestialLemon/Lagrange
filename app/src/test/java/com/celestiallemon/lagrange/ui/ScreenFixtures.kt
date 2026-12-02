@@ -116,31 +116,13 @@ object ScreenFixtures {
     val stats = CollectorStats(rawEventsTotal = 1_204_331, rawEventsToday = 4_812, notificationsTotal = 88_120, notificationsToday = 64, lastHarvestAtMs = now - 9 * MIN, listenerActive = true)
 
     val health = PermissionHealth(
-        usageAccess = true, notificationAccess = true, accessibilityEnabled = true, accessibilityConnected = true, postNotifications = true,
-        hibernationExempt = Check.YES, advancedProtection = Check.NO, batteryUnrestricted = true,
+        usageAccess = true, notificationAccess = true, postNotifications = true,
+        hibernationExempt = Check.YES, batteryUnrestricted = true,
     )
 
     fun catalog() = packages.values.map {
         com.celestiallemon.lagrange.data.CatalogApp(it.packageName, it.displayName, AppCategory.valueOf(it.category), confirmed = it.id != 3L, recentOpens = (40 - it.id * 4).coerceAtLeast(0))
     }
-
-    fun friction(mode: String) = com.celestiallemon.lagrange.ui.friction.FrictionUiModel(
-        prefs = com.celestiallemon.lagrange.data.UserPrefs(frictionEnabled = mode != "off", redirectPackageName = "com.google.android.apps.maps", dailyBudgetMs = 90 * MIN),
-        health = health,
-        schedules = listOf(
-            com.celestiallemon.lagrange.data.db.FrictionScheduleEntity(1, "Work Hours", true, 0b0011111, 540, 1050, 1, false, null),
-            com.celestiallemon.lagrange.data.db.FrictionScheduleEntity(2, "Wind-Down", false, 0b1111111, 1350, 240, 0, true, 10),
-        ),
-        live = com.celestiallemon.lagrange.domain.friction.FrictionLiveStatus(
-            snoozeUntilElapsedMs = if (mode == "snoozed") 1_000_000L + 42 * MIN else null,
-            activeTimerRemainingMs = if (mode == "on") 7 * MIN else null,
-            activeTimerInitialMin = if (mode == "on") 10 else null,
-        ),
-        blockedToday = 4,
-        error = null,
-        apps = catalog(),
-        nowElapsed = 1_000_000L,
-    )
 
     /** 90 days of history with a gentle downward trend, a few partial days and a gap, run through the real calculator. */
     fun trends(): com.celestiallemon.lagrange.ui.trends.TrendsUiModel {

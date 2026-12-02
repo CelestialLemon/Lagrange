@@ -12,12 +12,10 @@ import com.celestiallemon.lagrange.data.UserPrefs
 import com.celestiallemon.lagrange.data.db.DailyAppRollupEntity
 import com.celestiallemon.lagrange.data.db.DailyNoteEntity
 import com.celestiallemon.lagrange.data.db.DailyRollupEntity
-import com.celestiallemon.lagrange.data.db.FrictionEventEntity
 import com.celestiallemon.lagrange.data.db.PackageEntity
 import com.celestiallemon.lagrange.data.db.RawNotificationEntity
 import com.celestiallemon.lagrange.data.db.SessionEntity
 import com.celestiallemon.lagrange.data.db.SessionSegmentEntity
-import com.celestiallemon.lagrange.data.db.FrictionVocab
 import com.celestiallemon.lagrange.data.db.NamedUsageEvent
 import com.celestiallemon.lagrange.domain.DayWindow
 import java.time.LocalDate
@@ -57,11 +55,11 @@ data class TodayState(
     val comparison: TodayComparison?,
 )
 
-/** Blocked attempts and the trigger behind one session, loaded when its sheet opens. */
+/** Trigger behind one session, loaded when its sheet opens. */
 data class SessionDetail(
     val episodeKey: String,
     val triggerNotification: RawNotificationEntity?,
-    val blockedAttempts: List<FrictionEventEntity>,
+
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -149,16 +147,10 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-private const val FRICTION_SLACK_MS = 5_000L
-
-/** The trigger notification and blocked attempts behind one episode. */
+/** The trigger notification behind one episode. */
 internal suspend fun loadSessionDetail(db: LagrangeDatabase, episode: EpisodeUi): SessionDetail {
     val notif = episode.session.triggerNotificationId?.let { db.rawNotificationDao().byId(it) }
-    val blocked = episode.segments.filter { it.isBlockedAttempt }.flatMap { seg ->
-        db.derivedDao().frictionFor(seg.pkgId, seg.startMs - FRICTION_SLACK_MS, seg.endMs + FRICTION_SLACK_MS)
-            .filter { it.outcome in FrictionVocab.BLOCKING_OUTCOMES }
-    }.distinctBy { it.id }
-    return SessionDetail(episode.session.episodeKey, notif, blocked)
+    return SessionDetail(episode.session.episodeKey, notif)
 }
 
 /** One row of the Debug Timeline Inspector: raw facts on the left, what Lagrange made of them on the right. */

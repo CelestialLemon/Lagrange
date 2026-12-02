@@ -3,7 +3,6 @@ package com.celestiallemon.lagrange.domain.widget
 import com.celestiallemon.lagrange.data.db.DayCoverage
 import com.celestiallemon.lagrange.data.db.DayStatus
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class WidgetStateCalculatorTest {
@@ -21,17 +20,12 @@ class WidgetStateCalculatorTest {
         status: DayStatus? = DayStatus.NORMAL,
         lastHarvest: Long? = now - 10 * min,
         dataThrough: Long? = lastHarvest,
-        friction: Boolean = true,
-        a11y: Boolean = true,
-        boost: Long? = null,
-        snooze: Long? = null,
         inProgress: Long? = null,
         lastEnded: Long? = null,
     ) = WidgetInput(
         nowMs = now, hasUsageAccess = access, hasRollup = rollup, distractingMs = distracting, budgetMs = budget,
         dayCoverage = coverage, dayStatus = status, inProgressStartMs = inProgress, lastEndedMs = lastEnded,
-        longestFocusGapMs = 95 * min, lastHarvestAtMs = lastHarvest, dataThroughMs = dataThrough, frictionEnabled = friction,
-        accessibilityConnected = a11y, focusBoostUntilMs = boost, snoozeUntilMs = snooze,
+        longestFocusGapMs = 95 * min, lastHarvestAtMs = lastHarvest, dataThroughMs = dataThrough,
     )
 
     @Test
@@ -71,18 +65,6 @@ class WidgetStateCalculatorTest {
         val waiting = WidgetStateCalculator.compute(input(rollup = false), clock)
         assertEquals(WidgetStatus.WAITING, waiting.status)
         assertEquals("—", waiting.usedText)
-    }
-
-    @Test
-    fun `friction badge shows boost, snooze or setup, and schedules its own expiry`() {
-        val boost = WidgetStateCalculator.compute(input(boost = now + 40 * min), clock)
-        assertEquals(WidgetBadgeKind.FOCUS_BOOST, boost.badge!!.kind)
-        assertEquals("Focus Boost until T+40", boost.badge!!.text)
-        assertEquals(now + 40 * min, boost.nextChangeAtMs)
-        assertEquals(WidgetBadgeKind.SNOOZED, WidgetStateCalculator.compute(input(snooze = now + 5 * min), clock).badge!!.kind)
-        assertEquals(WidgetBadgeKind.SET_UP_FRICTION, WidgetStateCalculator.compute(input(a11y = false), clock).badge!!.kind)
-        assertNull(WidgetStateCalculator.compute(input(friction = false, boost = now + 5 * min), clock).badge)
-        assertNull("an expired boost is no badge", WidgetStateCalculator.compute(input(boost = now - 1), clock).badge)
     }
 
     @Test

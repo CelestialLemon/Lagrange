@@ -35,7 +35,8 @@ class DestinationTest {
     }
 
     @Test
-    fun `legacy SYSTEM alerts still open the Settings tab`() {
+    fun `legacy alerts and friction links still open the Settings tab`() {
         assertEquals(Destination.SETTINGS, Destination.fromIntent(Intent().putExtra(Destination.EXTRA_DESTINATION, "SYSTEM")))
+        assertEquals(Destination.SETTINGS, Destination.fromIntent(Intent().putExtra(Destination.EXTRA_DESTINATION, "FRICTION")))
     }
 }

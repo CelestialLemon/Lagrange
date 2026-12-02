@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cyclone
-import androidx.compose.material.icons.outlined.PauseCircleOutline
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,7 +32,7 @@ import com.celestiallemon.lagrange.ui.components.Tag
 import com.celestiallemon.lagrange.ui.formatClock
 import com.celestiallemon.lagrange.ui.formatClockSeconds
 import com.celestiallemon.lagrange.ui.formatDuration
-import com.celestiallemon.lagrange.ui.friction.categoryColor
+import com.celestiallemon.lagrange.ui.components.categoryColor
 import com.celestiallemon.lagrange.ui.theme.NumberStyles
 import com.celestiallemon.lagrange.ui.theme.Spacing
 import com.celestiallemon.lagrange.ui.theme.Tone
@@ -107,24 +106,6 @@ fun SessionDetailSheet(
                         )
                     }
                     Text(formatDuration(seg.durationMs), style = NumberStyles.inline)
-                }
-            }
-        }
-
-        val blocked = detail?.blockedAttempts.orEmpty()
-        if (s.blockedAttemptCount > 0 || blocked.isNotEmpty()) {
-            SheetSection("Launch pauses") {
-                if (blocked.isEmpty()) {
-                    Text("${s.blockedAttemptCount} open(s) were stopped at a pause.", style = MaterialTheme.typography.bodyMedium)
-                }
-                RowGroup {
-                    blocked.forEach { f ->
-                        ListRow(
-                            headline = packages[f.pkgId]?.displayName ?: "App",
-                            supporting = "${formatClockSeconds(f.timestampUtcMs)} · ${f.pauseDurationSec}s pause · ${f.outcome.lowercase().replace('_', ' ')}",
-                            leading = { LeadingIcon(Icons.Outlined.PauseCircleOutline, Tone.Good) },
-                        )
-                    }
                 }
             }
         }

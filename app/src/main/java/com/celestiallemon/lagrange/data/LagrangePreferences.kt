@@ -10,8 +10,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.celestiallemon.lagrange.data.db.LagrangeDatabase
 import com.celestiallemon.lagrange.data.db.SettingsHistoryEntity
-import com.celestiallemon.lagrange.domain.friction.FrictionRuntimeSnapshot
-import com.celestiallemon.lagrange.domain.friction.FrictionSettings
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -38,7 +36,7 @@ data class UserPrefs(
     val lastBackupStatus: String? = null,
     /** Daily distracting-time budget. */
     val dailyBudgetMs: Long = DEFAULT_DAILY_BUDGET_MS,
-    /** Master switch for real-time gentle friction overlays (off during initial baseline). */
+    // Retired Friction settings remain in the old portable backup format, but no runtime reads them.
     val frictionEnabled: Boolean = false,
     val escalationEnabled: Boolean = true,
     val tier0PauseSec: Int = 3,
@@ -50,7 +48,7 @@ data class UserPrefs(
     /** In-session time-blindness nudge interval in minutes (default 15m; 0 disables). */
     val nudgeIntervalMin: Int = 15,
     /** Configurable soft session timer presets in minutes. */
-    val timerPresetsMin: List<Int> = FrictionSettings.DEFAULT_TIMER_PRESETS_MIN,
+    val timerPresetsMin: List<Int> = UserPrefs.LEGACY_TIMER_PRESETS_MIN,
     /** Optional cap on launch-pause prompts shown per logical day; null = unlimited. */
     val dailyPromptCap: Int? = null,
     /** Optional healthy redirect app package name (e.g., Kindle, Notes). */
@@ -69,27 +67,13 @@ data class UserPrefs(
     /** Device-local dedupe key: the ISO week (e.g. `2026-W48`) of the last weekly digest. Never exported. */
     val lastWeeklyDigestWeek: String? = null,
 ) {
-    fun toFrictionSettings(): FrictionSettings = FrictionSettings(
-        frictionEnabled = frictionEnabled,
-        escalationEnabled = escalationEnabled,
-        tier0PauseSec = tier0PauseSec,
-        tier1PauseSec = tier1PauseSec,
-        tier2PauseSec = tier2PauseSec,
-        tier3PauseSec = tier3PauseSec,
-        graceWindowSec = graceWindowSec,
-        nudgeIntervalMin = nudgeIntervalMin,
-        timerPresetsMin = timerPresetsMin,
-        dailyPromptCap = dailyPromptCap,
-        redirectPackageName = redirectPackageName,
-        rolloverHour = rolloverHour,
-        dailyBudgetMs = dailyBudgetMs,
-    )
-
     companion object {
         const val DEFAULT_ROLLOVER_HOUR = 4
         const val DEFAULT_DAILY_BUDGET_MS = 60L * 60 * 1000
         /** Budgets are whole minutes from 5 minutes to 12 hours. */
         val BUDGET_RANGE_MS = 5L * 60 * 1000..12L * 60 * 60 * 1000
+        val LEGACY_TIMER_PRESETS_MIN = listOf(2, 5, 10, 15)
+        val LEGACY_PAUSE_RANGE_SEC = 1..60
         val GRACE_WINDOW_RANGE_SEC = 0..600
         val NUDGE_INTERVAL_RANGE_MIN = 0..120
         val DAILY_CAP_RANGE = 1..200
@@ -173,98 +157,6 @@ class LagrangePreferences(
     suspend fun setOnboardingComplete(done: Boolean) = store.edit { it[ONBOARDING_COMPLETE] = done }
 
     suspend fun setUseDynamicColor(enabled: Boolean) = store.edit { it[USE_DYNAMIC_COLOR] = enabled }
-
-    // -- Gentle friction settings (logged to settings_history for honest before/after analytics) --------------------
-
-    suspend fun setFrictionEnabled(enabled: Boolean) {
-        if (current().frictionEnabled != enabled) {
-            recordSettingHistory(FRICTION_ENABLED.name, enabled.toString())
-        }
-        store.edit { it[FRICTION_ENABLED] = enabled }
-    }
-
-    suspend fun setEscalationEnabled(enabled: Boolean) {
-        if (current().escalationEnabled != enabled) {
-            recordSettingHistory(ESCALATION_ENABLED.name, enabled.toString())
-        }
-        store.edit { it[ESCALATION_ENABLED] = enabled }
-    }
-
-    suspend fun setTierPauseSeconds(tier0: Int, tier1: Int, tier2: Int, tier3: Int) {
-        val t0 = tier0.coerceIn(FrictionSettings.MIN_PAUSE_SEC, FrictionSettings.MAX_PAUSE_SEC)
-        val t1 = tier1.coerceIn(FrictionSettings.MIN_PAUSE_SEC, FrictionSettings.MAX_PAUSE_SEC)
-        val t2 = tier2.coerceIn(FrictionSettings.MIN_PAUSE_SEC, FrictionSettings.MAX_PAUSE_SEC)
-        val t3 = tier3.coerceIn(FrictionSettings.MIN_PAUSE_SEC, FrictionSettings.MAX_PAUSE_SEC)
-        val cur = current()
-        if (cur.tier0PauseSec != t0 || cur.tier1PauseSec != t1 || cur.tier2PauseSec != t2 || cur.tier3PauseSec != t3) {
-            recordSettingHistory("friction_tier_pauses_sec", "[$t0,$t1,$t2,$t3]")
-        }
-        store.edit {
-            it[TIER0_PAUSE_SEC] = t0
-            it[TIER1_PAUSE_SEC] = t1
-            it[TIER2_PAUSE_SEC] = t2
-            it[TIER3_PAUSE_SEC] = t3
-        }
-    }
-
-    suspend fun setGraceWindowSec(seconds: Int) {
-        require(seconds in UserPrefs.GRACE_WINDOW_RANGE_SEC) { "grace window must be within ${UserPrefs.GRACE_WINDOW_RANGE_SEC}" }
-        if (current().graceWindowSec != seconds) {
-            recordSettingHistory(GRACE_WINDOW_SEC.name, seconds.toString())
-        }
-        store.edit { it[GRACE_WINDOW_SEC] = seconds }
-    }
-
-    suspend fun setNudgeIntervalMin(minutes: Int) {
-        require(minutes in UserPrefs.NUDGE_INTERVAL_RANGE_MIN) { "nudge interval must be within ${UserPrefs.NUDGE_INTERVAL_RANGE_MIN}" }
-        if (current().nudgeIntervalMin != minutes) {
-            recordSettingHistory(NUDGE_INTERVAL_MIN.name, minutes.toString())
-        }
-        store.edit { it[NUDGE_INTERVAL_MIN] = minutes }
-    }
-
-    suspend fun setTimerPresetsMin(presets: List<Int>) {
-        val clean = presets.filter { it in 1..120 }.distinct().sorted()
-        val encoded = clean.joinToString(",")
-        if (current().timerPresetsMin != clean) {
-            recordSettingHistory(TIMER_PRESETS_MIN.name, "[${clean.joinToString(",")}]")
-        }
-        store.edit { it[TIMER_PRESETS_MIN] = encoded }
-    }
-
-    /** Atomically toggles a timer preset minute inside one DataStore transaction so rapid taps never race. */
-    suspend fun toggleTimerPreset(minutes: Int) {
-        require(minutes in 1..120) { "timer preset must be 1..120 minutes" }
-        var updatedList: List<Int>? = null
-        store.edit { prefs ->
-            val next = decodePresets(prefs[TIMER_PRESETS_MIN]).toMutableSet()
-            if (!next.add(minutes)) next.remove(minutes)
-            val sorted = next.sorted()
-            prefs[TIMER_PRESETS_MIN] = sorted.joinToString(",")
-            updatedList = sorted
-        }
-        updatedList?.let { recordSettingHistory(TIMER_PRESETS_MIN.name, "[${it.joinToString(",")}]") }
-    }
-
-    suspend fun setDailyPromptCap(cap: Int?) {
-        if (cap != null) require(cap in UserPrefs.DAILY_CAP_RANGE) { "daily cap must be within ${UserPrefs.DAILY_CAP_RANGE}" }
-        if (current().dailyPromptCap != cap) {
-            recordSettingHistory(DAILY_PROMPT_CAP.name, cap?.toString() ?: "null")
-        }
-        store.edit {
-            if (cap == null) it.remove(DAILY_PROMPT_CAP) else it[DAILY_PROMPT_CAP] = cap
-        }
-    }
-
-    suspend fun setRedirectPackageName(packageName: String?) {
-        val clean = packageName?.trim()?.takeIf { it.isNotEmpty() }
-        if (current().redirectPackageName != clean) {
-            recordSettingHistory(REDIRECT_PACKAGE_NAME.name, clean?.let { JsonPrimitive(it).toString() } ?: "null")
-        }
-        store.edit {
-            if (clean == null) it.remove(REDIRECT_PACKAGE_NAME) else it[REDIRECT_PACKAGE_NAME] = clean
-        }
-    }
 
     // -- Reflection digests (settings logged to settings_history; dedupe keys are device-local) ---------------------
 
@@ -369,16 +261,6 @@ class LagrangePreferences(
         return claimed
     }
 
-    /** Device-local monotonic friction runtime state (never exported in backups). */
-    suspend fun loadFrictionRuntime(): FrictionRuntimeSnapshot? =
-        FrictionRuntimeSnapshot.decode(store.data.first()[FRICTION_RUNTIME_STATE])
-
-    suspend fun saveFrictionRuntime(snapshot: FrictionRuntimeSnapshot?) {
-        store.edit {
-            if (snapshot == null) it.remove(FRICTION_RUNTIME_STATE) else it[FRICTION_RUNTIME_STATE] = snapshot.encode()
-        }
-    }
-
     private suspend fun recordSettingHistory(key: String, valueJson: String) {
         db.settingsHistoryDao().insert(
             SettingsHistoryEntity(timestampUtcMs = clock(), settingKey = key, valueJson = valueJson),
@@ -472,13 +354,13 @@ class LagrangePreferences(
             prefs[FRICTION_ENABLED] = (obj[FRICTION_ENABLED.name] as? JsonPrimitive)?.booleanOrNull ?: defaults.frictionEnabled
             prefs[ESCALATION_ENABLED] = (obj[ESCALATION_ENABLED.name] as? JsonPrimitive)?.booleanOrNull ?: defaults.escalationEnabled
             prefs[TIER0_PAUSE_SEC] = (obj[TIER0_PAUSE_SEC.name] as? JsonPrimitive)?.intOrNull
-                ?.takeIf { it in FrictionSettings.MIN_PAUSE_SEC..FrictionSettings.MAX_PAUSE_SEC } ?: defaults.tier0PauseSec
+                ?.takeIf { it in UserPrefs.LEGACY_PAUSE_RANGE_SEC } ?: defaults.tier0PauseSec
             prefs[TIER1_PAUSE_SEC] = (obj[TIER1_PAUSE_SEC.name] as? JsonPrimitive)?.intOrNull
-                ?.takeIf { it in FrictionSettings.MIN_PAUSE_SEC..FrictionSettings.MAX_PAUSE_SEC } ?: defaults.tier1PauseSec
+                ?.takeIf { it in UserPrefs.LEGACY_PAUSE_RANGE_SEC } ?: defaults.tier1PauseSec
             prefs[TIER2_PAUSE_SEC] = (obj[TIER2_PAUSE_SEC.name] as? JsonPrimitive)?.intOrNull
-                ?.takeIf { it in FrictionSettings.MIN_PAUSE_SEC..FrictionSettings.MAX_PAUSE_SEC } ?: defaults.tier2PauseSec
+                ?.takeIf { it in UserPrefs.LEGACY_PAUSE_RANGE_SEC } ?: defaults.tier2PauseSec
             prefs[TIER3_PAUSE_SEC] = (obj[TIER3_PAUSE_SEC.name] as? JsonPrimitive)?.intOrNull
-                ?.takeIf { it in FrictionSettings.MIN_PAUSE_SEC..FrictionSettings.MAX_PAUSE_SEC } ?: defaults.tier3PauseSec
+                ?.takeIf { it in UserPrefs.LEGACY_PAUSE_RANGE_SEC } ?: defaults.tier3PauseSec
             prefs[GRACE_WINDOW_SEC] = (obj[GRACE_WINDOW_SEC.name] as? JsonPrimitive)?.intOrNull
                 ?.takeIf { it in UserPrefs.GRACE_WINDOW_RANGE_SEC } ?: defaults.graceWindowSec
             prefs[NUDGE_INTERVAL_MIN] = (obj[NUDGE_INTERVAL_MIN.name] as? JsonPrimitive)?.intOrNull
@@ -573,7 +455,7 @@ class LagrangePreferences(
         }
 
         private fun decodePresets(raw: String?): List<Int> {
-            if (raw == null) return FrictionSettings.DEFAULT_TIMER_PRESETS_MIN
+            if (raw == null) return UserPrefs.LEGACY_TIMER_PRESETS_MIN
             if (raw.isBlank()) return emptyList()
             return raw.split(',').mapNotNull { it.trim().toIntOrNull() }.filter { it in 1..120 }.distinct().sorted()
         }

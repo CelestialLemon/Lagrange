@@ -15,7 +15,6 @@
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
-    <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_MODE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Already merged in by WorkManager; declared so the boot refresh below never depends on a library. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -55,21 +54,6 @@
             </intent-filter>
         </service>
 
-        <!-- Real-time foreground detection and service-owned TYPE_ACCESSIBILITY_OVERLAY cards (no SYSTEM_ALERT_WINDOW).
-             Declares canRetrieveWindowContent="false" and isAccessibilityTool="false" honestly in XML metadata. -->
-        <service
-            android:name=".friction.LagrangeAccessibilityService"
-            android:exported="true"
-            android:label="@string/accessibility_service_label"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/lagrange_accessibility_service" />
-        </service>
-
         <!-- Both broadcasts are exempt from the implicit-broadcast limits, so manifest receivers still get them.
              They are protected broadcasts sent by the system, which reaches non-exported receivers; no other app can. -->
         <receiver
@@ -93,22 +77,7 @@
                 android:resource="@xml/lagrange_widget_info" />
         </receiver>
 
-        <!-- Quick Settings "Focus Boost" tile; only System UI (holding BIND_QUICK_SETTINGS_TILE) can bind it. -->
-        <service
-            android:name=".tile.FocusBoostTileService"
-            android:exported="true"
-            android:icon="@drawable/ic_tile_focus_boost"
-            android:label="@string/tile_focus_boost_label"
-            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
-            <intent-filter>
-                <action android:name="android.service.quicksettings.action.QS_TILE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
-                android:value="true" />
-        </service>
-
-        <!-- After a reboot the monotonic boost/snooze clocks restart: redraw the widget and tile. System-only broadcasts. -->
+        <!-- Refresh the usage widget after reboot or upgrade. -->
         <receiver
             android:name=".widget.BootRefreshReceiver"
             android:exported="false">

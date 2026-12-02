@@ -1,5 +1,6 @@
 package com.celestiallemon.lagrange.ui.system
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -10,11 +11,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.DataObject
 import androidx.compose.material.icons.outlined.DeleteForever
@@ -32,6 +35,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,8 +54,10 @@ import com.celestiallemon.lagrange.backup.BackupFormat
 import com.celestiallemon.lagrange.backup.CsvExporter
 import com.celestiallemon.lagrange.data.LagrangePreferences
 import com.celestiallemon.lagrange.harvest.HarvestResult
+import com.celestiallemon.lagrange.ui.CatalogViewModel
 import com.celestiallemon.lagrange.ui.DataViewModel
 import com.celestiallemon.lagrange.ui.MainViewModel
+import com.celestiallemon.lagrange.ui.components.AppCategoryRow
 import com.celestiallemon.lagrange.ui.components.Banner
 import com.celestiallemon.lagrange.ui.components.DrillIn
 import com.celestiallemon.lagrange.ui.components.EditSheet
@@ -72,8 +78,6 @@ import com.celestiallemon.lagrange.ui.formatCount
 import com.celestiallemon.lagrange.ui.formatDate
 import com.celestiallemon.lagrange.ui.formatDateTime
 import com.celestiallemon.lagrange.ui.formatHour
-import com.celestiallemon.lagrange.ui.friction.DigestSettingsCard
-import com.celestiallemon.lagrange.ui.friction.FrictionViewModel
 import com.celestiallemon.lagrange.ui.theme.Lagrange
 import com.celestiallemon.lagrange.ui.theme.Spacing
 import com.celestiallemon.lagrange.ui.theme.Tone
@@ -93,15 +97,64 @@ fun SettingsScreen(
     scrollToTopToken: Int = 0,
     data: DataViewModel = viewModel(),
 ) {
+    var editingCategories by rememberSaveable { mutableStateOf(false) }
+    var categoryEntryToken by rememberSaveable { mutableIntStateOf(scrollToTopToken) }
+    val showCategories = editingCategories && !inspecting && categoryEntryToken == scrollToTopToken
+    LaunchedEffect(showCategories) {
+        if (!showCategories) editingCategories = false
+    }
+    if (showCategories) {
+        BackHandler { editingCategories = false }
+        AppCategoriesScreen(padding, onBack = { editingCategories = false })
+        return
+    }
     SettingsHost(
         inspecting = inspecting,
         onInspectingChange = onInspectingChange,
         scrollToTopToken = scrollToTopToken,
         base = { listState ->
-            SettingsContent(main, padding, data, listState = listState, onOpenInspector = { onInspectingChange(true) })
+            SettingsContent(
+                main, padding, data, listState = listState,
+                onOpenInspector = { onInspectingChange(true) },
+                onOpenCategories = {
+                    categoryEntryToken = scrollToTopToken
+                    editingCategories = true
+                },
+            )
         },
         inspector = { TimelineInspector(padding, onClose = { onInspectingChange(false) }) },
     )
+}
+
+@Composable
+private fun AppCategoriesScreen(
+    padding: PaddingValues,
+    onBack: () -> Unit,
+    catalog: CatalogViewModel = viewModel(),
+) {
+    val apps by catalog.apps.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
+    val needle = query.trim()
+    val filtered = apps.orEmpty().filter {
+        it.displayName.contains(needle, ignoreCase = true) || it.packageName.contains(needle, ignoreCase = true)
+    }
+    LagrangeScreen("App categories", contentPadding = padding, onBack = onBack) {
+        item("search") {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Search apps") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+            )
+        }
+        if (filtered.isEmpty()) {
+            item("empty") { Text(if (apps == null) "Loading apps…" else "No matching apps.") }
+        }
+        items(filtered, key = { "pkg-" + it.packageName }) { app ->
+            AppCategoryRow(app) { category -> catalog.setCategory(app.packageName, category) }
+        }
+    }
 }
 
 @Composable
@@ -135,6 +188,7 @@ private fun SettingsContent(
     data: DataViewModel,
     listState: LazyListState,
     onOpenInspector: () -> Unit,
+    onOpenCategories: () -> Unit,
 ) {
     val health by main.health.collectAsStateWithLifecycle()
     val stats by main.stats.collectAsStateWithLifecycle()
@@ -144,8 +198,8 @@ private fun SettingsContent(
     val op by data.op.collectAsStateWithLifecycle()
     val staged by data.restoreStaged.collectAsStateWithLifecycle()
     val probe by data.probe.collectAsStateWithLifecycle()
-    val friction: FrictionViewModel = viewModel()
-    val frictionPrefs by friction.prefs.collectAsStateWithLifecycle()
+    val digest: DigestSettingsViewModel = viewModel()
+    val digestPrefs by digest.prefs.collectAsStateWithLifecycle()
     var confirmReset by remember { mutableStateOf(false) }
     var editingRollover by remember { mutableStateOf(false) }
     val now = System.currentTimeMillis()
@@ -181,7 +235,7 @@ private fun SettingsContent(
             }
         }
 
-        item("perm-header") { SectionHeader("Permissions", supporting = "What lets Lagrange record and pause") }
+        item("perm-header") { SectionHeader("Permissions", supporting = "What lets Lagrange record") }
         item("perms") { PermissionList(health, compact = false, onChanged = main::refreshHealth) }
 
         // -- Recording ------------------------------------------------------------------------------------------------
@@ -236,7 +290,7 @@ private fun SettingsContent(
                     "Nowhere, unless you save a file somewhere yourself. Backups are verified ZIPs (a database snapshot, your " +
                         "preferences and checksums). A local folder or Syncthing stays fully self-hosted; a cloud provider syncs " +
                         "the files under its own rules.\n\nThe CSV bundle holds daily summaries, per-app days, sessions, session " +
-                        "segments, notification metadata and friction events, with local and UTC timestamps.",
+                        "segments, notification metadata and historical launch-pause events, with local and UTC timestamps.",
                 ),
             )
         }
@@ -286,13 +340,19 @@ private fun SettingsContent(
         }
 
         // -- Preferences ----------------------------------------------------------------------------------------------
-        frictionPrefs?.let { fp ->
+        digestPrefs?.let { fp ->
             item("digest-header") { SectionHeader("Reflection digests", supporting = "A quiet local notification about your day or week") }
-            item("digest") { DigestSettingsCard(fp, friction) }
+            item("digest") { DigestSettingsCard(fp, digest) }
         }
         item("prefs-header") { SectionHeader("Preferences") }
         item("prefs") {
             RowGroup {
+                ListRow(
+                    "App categories",
+                    supporting = "Choose which apps count toward distracting time",
+                    leading = { LeadingIcon(Icons.Outlined.Category) },
+                    onClick = onOpenCategories,
+                )
                 ValueRow(
                     "Day starts at",
                     formatHour(prefs?.rolloverHour ?: 4),

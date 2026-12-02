@@ -14,11 +14,9 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.SelfImprovement
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.material.icons.outlined.Insights
-import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WbTwilight
 import androidx.compose.material3.Badge
@@ -56,7 +54,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.celestiallemon.lagrange.Destination
 import com.celestiallemon.lagrange.StartupGate
 import com.celestiallemon.lagrange.ui.components.OrbitMark
-import com.celestiallemon.lagrange.ui.friction.FrictionScreen
 import com.celestiallemon.lagrange.ui.onboarding.OnboardingScreen
 import com.celestiallemon.lagrange.ui.system.SettingsScreen
 import com.celestiallemon.lagrange.ui.theme.Lagrange
@@ -67,13 +64,12 @@ import com.celestiallemon.lagrange.ui.today.TodayScreen
 import com.celestiallemon.lagrange.ui.trends.TrendsTab
 
 /**
- * The four places you go: Today ("how am I doing?"), Trends ("am I improving?"), Friction ("what to do about it?"),
+ * The three places you go: Today ("how am I doing?"), Trends ("am I improving?"),
  * and Settings (permissions, data, digests, preferences).
  */
 enum class Tab(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
     Today("Today", Icons.Outlined.WbTwilight, Icons.Filled.WbTwilight),
     Trends("Trends", Icons.Outlined.Insights, Icons.Filled.Insights),
-    Friction("Friction", Icons.Outlined.SelfImprovement, Icons.Filled.SelfImprovement),
     Settings("Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
 }
 
@@ -133,7 +129,6 @@ fun LagrangeShell(main: MainViewModel) {
         onConsumeDestination = main::consumeDestination,
         todayContent = { padding, onOpenPermissions -> TodayScreen(main, padding, onOpenSettings = onOpenPermissions) },
         trendsContent = { padding, deepDive, onDeepDive, saveable -> TrendsTab(padding, deepDive, onDeepDive = onDeepDive, saveable = saveable) },
-        frictionContent = { padding -> FrictionScreen(main, padding) },
         settingsContent = { padding, inspecting, onInspectingChange, scrollToTopToken ->
             SettingsScreen(
                 main = main,
@@ -153,7 +148,6 @@ internal fun LagrangeShellContent(
     onConsumeDestination: () -> Unit = {},
     todayContent: @Composable (PaddingValues, onOpenPermissions: () -> Unit) -> Unit,
     trendsContent: @Composable (PaddingValues, deepDive: Long?, onDeepDive: (Long?) -> Unit, saveable: SaveableStateHolder) -> Unit,
-    frictionContent: @Composable (PaddingValues) -> Unit,
     settingsContent: @Composable (PaddingValues, inspecting: Boolean, onInspectingChange: (Boolean) -> Unit, scrollToTopToken: Int) -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.Today) }
@@ -187,7 +181,6 @@ internal fun LagrangeShellContent(
                 tab = Tab.Trends
                 setDeepDive(null)
             }
-            Destination.FRICTION -> tab = Tab.Friction
             Destination.SETTINGS -> openSettingsAtTop()
         }
         onConsumeDestination()
@@ -238,7 +231,6 @@ internal fun LagrangeShellContent(
                 when (current) {
                     Tab.Today -> todayContent(padding, ::openSettingsAtTop)
                     Tab.Trends -> trendsContent(padding, deepDive, ::setDeepDive, trendsSaveable)
-                    Tab.Friction -> frictionContent(padding)
                     Tab.Settings -> settingsContent(padding, inspecting, { inspecting = it }, settingsScrollResetToken)
                 }
             }
