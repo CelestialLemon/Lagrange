@@ -98,10 +98,12 @@ fun SettingsScreen(
     data: DataViewModel = viewModel(),
 ) {
     var editingCategories by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(scrollToTopToken, inspecting) {
-        if (inspecting) editingCategories = false
+    var categoryEntryToken by rememberSaveable { mutableIntStateOf(scrollToTopToken) }
+    val showCategories = editingCategories && !inspecting && categoryEntryToken == scrollToTopToken
+    LaunchedEffect(showCategories) {
+        if (!showCategories) editingCategories = false
     }
-    if (editingCategories && !inspecting) {
+    if (showCategories) {
         BackHandler { editingCategories = false }
         AppCategoriesScreen(padding, onBack = { editingCategories = false })
         return
@@ -114,7 +116,10 @@ fun SettingsScreen(
             SettingsContent(
                 main, padding, data, listState = listState,
                 onOpenInspector = { onInspectingChange(true) },
-                onOpenCategories = { editingCategories = true },
+                onOpenCategories = {
+                    categoryEntryToken = scrollToTopToken
+                    editingCategories = true
+                },
             )
         },
         inspector = { TimelineInspector(padding, onClose = { onInspectingChange(false) }) },
