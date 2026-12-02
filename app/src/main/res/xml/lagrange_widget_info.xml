@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Redrawn by the app when its data changes (rollups, budget, boost/snooze), so there is no periodic update. -->
+<!-- Redrawn by the app when its data changes (rollups and budget), so there is no periodic update. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_description"
     android:initialLayout="@layout/glance_default_loading_layout"

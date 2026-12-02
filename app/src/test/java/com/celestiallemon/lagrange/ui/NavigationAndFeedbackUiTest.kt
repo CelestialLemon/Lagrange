@@ -52,7 +52,7 @@ class NavigationAndFeedbackUiTest {
     private fun navTab(label: String) = compose.onNode(hasText(label) and isSelectable())
 
     @Test
-    fun `bottom bar renders Today, Trends, Friction, Settings without Lab and shows attention badge`() {
+    fun `bottom bar renders Today, Trends and Settings without Lab and shows attention badge`() {
         var attention by mutableStateOf(true)
         compose.setContent {
             LagrangeTheme {
@@ -60,15 +60,14 @@ class NavigationAndFeedbackUiTest {
                     attention = attention,
                     todayContent = { _, _ -> Text("Today body") },
                     trendsContent = { _, _, _, _ -> Text("Trends body") },
-                    frictionContent = { _ -> Text("Friction body") },
                     settingsContent = { _, _, _, _ -> Text("Settings body") },
                 )
             }
         }
-        assertEquals(listOf("Today", "Trends", "Friction", "Settings"), Tab.entries.map { it.label })
+        assertEquals(listOf("Today", "Trends", "Settings"), Tab.entries.map { it.label })
         navTab("Today").assertIsDisplayed()
         navTab("Trends").assertIsDisplayed()
-        navTab("Friction").assertIsDisplayed()
+        navTab("Friction").assertDoesNotExist()
         navTab("Settings").assertIsDisplayed().assert(hasStateDescription("Needs attention"))
         compose.onNodeWithText("Lab").assertDoesNotExist()
         compose.onNodeWithContentDescription("Needs attention", useUnmergedTree = true).assertExists()
@@ -109,7 +108,6 @@ class NavigationAndFeedbackUiTest {
                             )
                         },
                         trendsContent = { _, _, _, _ -> Text("Trends body") },
-                        frictionContent = { _ -> Text("Friction body") },
                         settingsContent = { padding, inspecting, onInspectingChange, scrollToTopToken ->
                             SettingsHost(
                                 inspecting = inspecting,

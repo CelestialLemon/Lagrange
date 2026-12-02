@@ -45,6 +45,16 @@ class DigestPreferencesTest {
     )
 
     @Test
+    fun `legacy friction backup keys do not prevent restoring the budget or digests`() = runBlocking {
+        val p = prefs()
+        p.importJson("""{"format_version":1,"friction_enabled":true,"timer_presets_min":[2,8],"daily_budget_ms":5400000,"daily_digest_enabled":true}""")
+        assertEquals(5_400_000L, p.current().dailyBudgetMs)
+        assertTrue(p.current().dailyDigestEnabled)
+        val exported = Json.parseToJsonElement(p.exportJson()).jsonObject
+        assertEquals(JsonPrimitive(true), exported["friction_enabled"])
+    }
+
+    @Test
     fun `overlapping partial digest edits never undo each other`() = runBlocking {
         val p = prefs()
         repeat(20) { round ->

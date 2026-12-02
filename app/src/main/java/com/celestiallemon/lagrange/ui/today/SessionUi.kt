@@ -42,7 +42,7 @@ val DayStatus.tone: Tone
         DayStatus.UNCERTAIN_COVERAGE -> Tone.Caution
     }
 
-/** The tags under a session: what started it, paused opens, and anything uncertain. */
+/** The tags under a session: what started it and anything uncertain. */
 @Composable
 fun SessionTags(ep: EpisodeUi, modifier: Modifier = Modifier) {
     val s = ep.session
@@ -50,7 +50,6 @@ fun SessionTags(ep: EpisodeUi, modifier: Modifier = Modifier) {
     FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         if (s.isRabbitHole && archetypeOf(s.archetype) != com.celestiallemon.lagrange.data.db.Archetype.RABBIT_HOLE) Tag("Rabbit hole", tone = Tone.Ember)
         if (trigger != null && trigger != TriggerEvidence.NO_OBSERVED_TRIGGER) Tag(trigger.badge, tone = trigger.tone, icon = trigger.icon)
-        if (s.blockedAttemptCount > 0) Tag("${s.blockedAttemptCount} paused", tone = Tone.Good)
         if (ep.hasUncertainTail) Tag("End uncertain", tone = Tone.Caution)
     }
 }

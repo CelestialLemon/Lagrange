@@ -65,9 +65,9 @@ import com.celestiallemon.lagrange.ui.components.ValueRow
 import com.celestiallemon.lagrange.ui.formatDuration
 import com.celestiallemon.lagrange.ui.formatDurationShort
 import com.celestiallemon.lagrange.ui.formatHour
-import com.celestiallemon.lagrange.ui.friction.categoryColor
-import com.celestiallemon.lagrange.ui.friction.description
-import com.celestiallemon.lagrange.ui.friction.label
+import com.celestiallemon.lagrange.ui.components.categoryColor
+import com.celestiallemon.lagrange.ui.components.description
+import com.celestiallemon.lagrange.ui.components.label
 import com.celestiallemon.lagrange.ui.theme.NumberStyles
 import com.celestiallemon.lagrange.ui.theme.Spacing
 import com.celestiallemon.lagrange.ui.theme.Tone
@@ -179,7 +179,6 @@ fun AppDeepDiveScreen(
         item("shape") { SessionShape(d) }
         item("flows") { Flows(d) }
         item("triggers") { Triggers(d) }
-        item("pauses") { LaunchPauses(d) }
     }
 
     if (editingCategory && category != null) {
@@ -351,7 +350,7 @@ private fun SessionShape(d: AppDeepDive) {
             supporting = "${s.runs} opens",
             info = Info(
                 "Opens and loops",
-                "Each real open of the app, by how long you stayed. Opens stopped at a launch pause never count.\n\nA loop " +
+                "Each real open of the app, by how long you stayed. Historical blocked opens are excluded.\n\nA loop " +
                     "is coming back to the app within 60 seconds of leaving it, across pickups too.",
             ),
         )
@@ -448,32 +447,6 @@ private fun Triggers(d: AppDeepDive) {
                 color = if (ev.isNotificationLed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                 caption = "${t.episodeStarts[ev] ?: 0} at pickup · ${t.midSession[ev] ?: 0} mid-session",
             )
-        }
-    }
-}
-
-// -- Launch pauses ----------------------------------------------------------------------------------------------------
-
-@Composable
-private fun LaunchPauses(d: AppDeepDive) {
-    val f = d.insights.friction
-    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-        SectionHeader("Launch pauses")
-        if (!f.hasData) {
-            Text(
-                "No pauses or timers for this app yet. With gentle friction on, exits, quick returns and timer extensions show up here.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            StatStrip {
-                Stat("Left at the pause", "${f.immediateExits}", Modifier.weight(1f), caption = f.exitRate?.let { "${(it * 100).roundToInt()}% of ${f.launchPauses}" }, captionTone = Tone.Good)
-                Stat("Back within 10m", "${f.quickReopens}", Modifier.weight(1f), caption = f.quickReopenRate?.let { "${(it * 100).roundToInt()}%" })
-            }
-            StatStrip {
-                Stat("Timer check-ins", "${f.timerCheckIns}", Modifier.weight(1f))
-                Stat("Took +5 min", "${f.extensions}", Modifier.weight(1f), caption = f.extensionRate?.let { "${(it * 100).roundToInt()}% of check-ins" })
-            }
         }
     }
 }

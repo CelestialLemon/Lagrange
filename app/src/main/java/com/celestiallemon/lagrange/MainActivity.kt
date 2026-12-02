@@ -19,7 +19,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // A widget, tile or digest tap names the tab to open; a recreated activity keeps the tab it was on.
+        // A widget or digest tap names the tab to open; a recreated activity keeps the tab it was on.
         if (savedInstanceState == null) Destination.fromIntent(intent)?.let(main::openDestination)
         // App-open catch-up: every time Lagrange comes to the foreground it harvests and refreshes permission health.
         lifecycle.addObserver(object : DefaultLifecycleObserver {
@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** singleTask: an open Lagrange brought forward by a widget, tile or digest tap is re-routed here. */
+    /** singleTask: an open Lagrange brought forward by a widget or digest tap is re-routed here. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

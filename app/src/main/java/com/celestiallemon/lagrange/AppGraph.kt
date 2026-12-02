@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.provider.Settings
 import android.util.Log
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
@@ -18,14 +17,12 @@ import com.celestiallemon.lagrange.data.AppCatalogRepository
 import com.celestiallemon.lagrange.data.CoverageRepository
 import com.celestiallemon.lagrange.data.DerivedRepository
 import com.celestiallemon.lagrange.data.DerivedSettings
-import com.celestiallemon.lagrange.data.FrictionRepository
 import com.celestiallemon.lagrange.data.Interner
 import com.celestiallemon.lagrange.data.LagrangePreferences
 import com.celestiallemon.lagrange.data.TimezoneTracker
 import com.celestiallemon.lagrange.data.TrendsRepository
 import com.celestiallemon.lagrange.data.LabRepository
 import com.celestiallemon.lagrange.data.db.LagrangeDatabase
-import com.celestiallemon.lagrange.data.db.ServiceKind
 import com.celestiallemon.lagrange.digest.DigestNotifier
 import com.celestiallemon.lagrange.digest.DigestPoster
 import com.celestiallemon.lagrange.digest.DigestRepository
@@ -33,7 +30,6 @@ import com.celestiallemon.lagrange.digest.DigestScheduler
 import com.celestiallemon.lagrange.digest.DigestService
 import com.celestiallemon.lagrange.domain.digest.Digest
 import com.celestiallemon.lagrange.domain.digest.DigestKind
-import com.celestiallemon.lagrange.friction.LagrangeAccessibilityService
 import com.celestiallemon.lagrange.harvest.AndroidUsageEventSource
 import com.celestiallemon.lagrange.harvest.HarvestResult
 import com.celestiallemon.lagrange.harvest.HarvestTrigger
@@ -57,9 +53,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -92,7 +86,7 @@ class AppGraph(private val app: Application) {
     private val housekeepingDone = CompletableDeferred<Unit>()
 
     /**
-     * [awaitReady], then waits for startup housekeeping too: friction live status read from disk, the widget/tile
+     * [awaitReady], then waits for startup housekeeping too: the widget
      * refresher started and the digest schedule checked once. Broadcast receivers await this before they finish, so
      * the process isn't frozen with that work half done.
      */
@@ -139,24 +133,8 @@ class AppGraph(private val app: Application) {
     /** Behavioral analytics backing reflection digests (rabbit holes and sustained pause exits). */
     val lab by lazy { LabRepository(database, derived) }
 
-    /** Schedules, friction event logs, and monotonic live friction state (snooze, focus boost, timers). */
-    val friction by lazy {
-        FrictionRepository(
-            db = database,
-            preferences = preferences,
-            interner = interner,
-            derived = derived,
-            ownPackage = app.packageName,
-            onDirty = ::requestRecompute,
-            bootCountProvider = {
-                runCatching { Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, 0) }.getOrDefault(0)
-            },
-        )
-    }
-
     private val recomputeKicks = Channel<Unit>(Channel.CONFLATED)
 
-    private val lastScreenOffHarvestElapsedMs = java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE)
 
     val catalog by lazy { AppCatalogRepository(database, interner, ::launchablePackages, packageResolver) }
 
@@ -199,18 +177,10 @@ class AppGraph(private val app: Application) {
         LagrangeBackups(app, database, preferences, restore, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong())
     }
 
-    /** Keeps the home-screen widget and the Focus Boost tile in step with the data and live friction state. */
+    /** Keeps the home-screen widget in step with the data. */
     val surfaces by lazy { SurfaceRefresher(app, this) }
 
     val digestNotifier by lazy { DigestNotifier(app) }
-
-    /**
-     * The friction switch, kept current for the whole process (null until DataStore's first emission). The Quick
-     * Settings tile reads it synchronously in its click callback. Touch only after [awaitReady].
-     */
-    val frictionEnabledState: StateFlow<Boolean?> by lazy {
-        preferences.prefs.map { it.frictionEnabled }.stateIn(applicationScope, SharingStarted.Eagerly, null)
-    }
 
     private val digestRepository by lazy { DigestRepository(database, derived, lab, preferences) }
 
@@ -270,7 +240,6 @@ class AppGraph(private val app: Application) {
             try {
                 backups.clearSnapshots()
                 timezoneTracker.check()
-                friction.refreshLiveStatusFromDisk()
                 if (preferences.current().backupTreeUri != null) WorkScheduler.setWeeklyBackup(app, true)
             } catch (e: CancellationException) {
                 throw e
@@ -287,7 +256,7 @@ class AppGraph(private val app: Application) {
     }
 
     /**
-     * Widget/tile refresher, and digest scheduling that follows the digest settings (startup, restore, toggles and
+     * Widget refresher, and digest scheduling that follows the digest settings (startup, restore, toggles and
      * time changes all land here). Scheduling is idempotent: an already queued run for the same settings and zone
      * is kept, so a process started by WorkManager to run a digest never cancels it.
      */
@@ -300,7 +269,6 @@ class AppGraph(private val app: Application) {
         } catch (e: Exception) {
             Log.e(TAG, "surface refresher failed to start", e)
         }
-        frictionEnabledState // starts collecting, so the tile has a value before its first tap
         // Once synchronously, so [awaitStarted] covers it; the collector below then follows every change.
         try {
             DigestScheduler.ensureScheduled(app) { DigestScheduler.Settings.of(preferences.current()) }
@@ -396,14 +364,6 @@ class AppGraph(private val app: Application) {
     }
 
     fun harvestInBackground(trigger: HarvestTrigger) {
-        if (trigger == HarvestTrigger.SCREEN_OFF) {
-            // Both NotificationListenerService and AccessibilityService receive ACTION_SCREEN_OFF; coalesce
-            // simultaneous triggers so we never run two redundant harvests back-to-back on every screen lock.
-            val now = android.os.SystemClock.elapsedRealtime()
-            val prev = lastScreenOffHarvestElapsedMs.get()
-            if (prev != Long.MIN_VALUE && now - prev in 0 until SCREEN_OFF_HARVEST_COALESCE_MS) return
-            if (!lastScreenOffHarvestElapsedMs.compareAndSet(prev, now)) return
-        }
         applicationScope.launch {
             try {
                 awaitReady()
@@ -416,14 +376,11 @@ class AppGraph(private val app: Application) {
         }
     }
 
-    /** Extends live collector coverage (notification listener and accessibility), only while ready in this process. */
+    /** Extends live collector coverage (notification listener), only while ready in this process. */
     suspend fun heartbeatListenerIfConnected() {
         val now = System.currentTimeMillis()
         if (LagrangeNotificationListenerService.connected) {
             withContext(Dispatchers.IO) { notificationRecorder.heartbeat(now) }
-        }
-        if (LagrangeAccessibilityService.readyState.value) {
-            withContext(Dispatchers.IO) { coverage.heartbeat(ServiceKind.ACCESSIBILITY, now) }
         }
     }
 
@@ -476,6 +433,5 @@ class AppGraph(private val app: Application) {
     private companion object {
         const val TAG = "Lagrange"
         const val RECOMPUTE_DEBOUNCE_MS = 1_500L
-        const val SCREEN_OFF_HARVEST_COALESCE_MS = 3_000L
     }
 }

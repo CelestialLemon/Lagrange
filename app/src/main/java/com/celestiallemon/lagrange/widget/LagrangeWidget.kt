@@ -44,7 +44,7 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * "Today at a glance": distracting time against the budget with a progress bar and status, the current phone-free
- * stretch and today's longest, and a friction badge (Focus Boost, snooze, or setup needed). Material You colors via
+ * stretch and today's longest. Material You colors via
  * [GlanceTheme]; tapping anywhere opens Lagrange on Today.
  */
 class LagrangeWidget : GlanceAppWidget() {
@@ -72,8 +72,8 @@ class LagrangeWidget : GlanceAppWidget() {
     }
 
     companion object {
-        // Two cells high is a compact layout (no progress bar, the badge as plain text) that fits in the 110 dp
-        // minimum; from TALL's height on, the full layout has room for the bar, both stats and the badge chip.
+        // Two cells high is a compact layout (no progress bar) that fits in the 110 dp
+        // minimum; from TALL's height on, the full layout has room for the bar and both stats.
         val SMALL = DpSize(120.dp, 110.dp)
         val WIDE = DpSize(250.dp, 110.dp)
         val TALL = DpSize(120.dp, 170.dp)
@@ -127,15 +127,12 @@ private fun WidgetContent(s: WidgetState, context: Context) {
         Text(s.statusLabel, style = TextStyle(color = accent, fontSize = 13.sp, fontWeight = FontWeight.Medium), maxLines = 1)
         Spacer(GlanceModifier.defaultWeight())
         if (compact) {
-            // One line each, so the streak and the badge both stay visible two cells high.
+            // One line each, so the streak stays visible two cells high.
             Text(
                 "${s.streakLabel} ${s.streakText}",
                 style = TextStyle(color = colors.onSurface, fontSize = 12.sp, fontWeight = FontWeight.Medium),
                 maxLines = 1,
             )
-            s.badge?.let { badge ->
-                Text(badge.text, style = TextStyle(color = colors.secondary, fontSize = 11.sp, fontWeight = FontWeight.Medium), maxLines = 1)
-            }
         } else {
             if (wide) {
                 Row(modifier = GlanceModifier.fillMaxWidth()) {
@@ -144,15 +141,6 @@ private fun WidgetContent(s: WidgetState, context: Context) {
                 }
             } else {
                 Stat(s.streakLabel, s.streakText, GlanceModifier)
-            }
-            s.badge?.let { badge ->
-                Spacer(GlanceModifier.height(6.dp))
-                Text(
-                    badge.text,
-                    modifier = GlanceModifier.background(colors.secondaryContainer).cornerRadius(10.dp).padding(horizontal = 8.dp, vertical = 2.dp),
-                    style = TextStyle(color = colors.onSecondaryContainer, fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                    maxLines = 1,
-                )
             }
         }
     }

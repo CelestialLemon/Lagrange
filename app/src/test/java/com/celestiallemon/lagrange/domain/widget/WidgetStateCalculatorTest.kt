@@ -21,17 +21,12 @@ class WidgetStateCalculatorTest {
         status: DayStatus? = DayStatus.NORMAL,
         lastHarvest: Long? = now - 10 * min,
         dataThrough: Long? = lastHarvest,
-        friction: Boolean = true,
-        a11y: Boolean = true,
-        boost: Long? = null,
-        snooze: Long? = null,
         inProgress: Long? = null,
         lastEnded: Long? = null,
     ) = WidgetInput(
         nowMs = now, hasUsageAccess = access, hasRollup = rollup, distractingMs = distracting, budgetMs = budget,
         dayCoverage = coverage, dayStatus = status, inProgressStartMs = inProgress, lastEndedMs = lastEnded,
-        longestFocusGapMs = 95 * min, lastHarvestAtMs = lastHarvest, dataThroughMs = dataThrough, frictionEnabled = friction,
-        accessibilityConnected = a11y, focusBoostUntilMs = boost, snoozeUntilMs = snooze,
+        longestFocusGapMs = 95 * min, lastHarvestAtMs = lastHarvest, dataThroughMs = dataThrough,
     )
 
     @Test

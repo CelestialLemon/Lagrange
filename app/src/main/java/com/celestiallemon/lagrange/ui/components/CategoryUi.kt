@@ -1,4 +1,4 @@
-package com.celestiallemon.lagrange.ui.friction
+package com.celestiallemon.lagrange.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,16 +13,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,8 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.celestiallemon.lagrange.data.CatalogApp
 import com.celestiallemon.lagrange.data.db.AppCategory
-import com.celestiallemon.lagrange.ui.components.AppIcon
-import com.celestiallemon.lagrange.ui.components.Dot
 import com.celestiallemon.lagrange.ui.theme.Lagrange
 import com.celestiallemon.lagrange.ui.theme.Spacing
 
@@ -53,9 +47,9 @@ val AppCategory.label: String
 
 val AppCategory.description: String
     get() = when (this) {
-        AppCategory.DISTRACTING -> "Counts toward your distracting budget; can have a launch pause."
+        AppCategory.DISTRACTING -> "Counts toward your distracting budget."
         AppCategory.NEUTRAL -> "Tracked normally, e.g. messaging, browser, podcasts."
-        AppCategory.UTILITY -> "Maps, banking, 2FA, camera. Never paused."
+        AppCategory.UTILITY -> "Maps, banking, 2FA, camera."
         AppCategory.EXCLUDED -> "Left out of active time and baselines (still in raw logs)."
         AppCategory.SELF_APP -> "This app, tracked separately so checking stats doesn't skew them."
     }
@@ -74,16 +68,12 @@ fun categoryColor(category: AppCategory): Color = Lagrange.colors.category.let {
 val choosableCategories = listOf(AppCategory.DISTRACTING, AppCategory.NEUTRAL, AppCategory.UTILITY, AppCategory.EXCLUDED)
 
 /**
- * One app: its name, how much it's used, its category (a menu, so a long list stays calm) and, where it applies,
- * whether it gets a launch pause. Unreviewed suggestions are marked so they're never mistaken for choices.
+ * One app: its name, how much it's used, its category. Unreviewed suggestions are marked so they're never mistaken for choices.
  */
 @Composable
 fun AppCategoryRow(
     app: CatalogApp,
     modifier: Modifier = Modifier,
-    showFrictionControls: Boolean = false,
-    onToggleFriction: ((Boolean) -> Unit)? = null,
-    onCustomizeFriction: (() -> Unit)? = null,
     onChange: (AppCategory) -> Unit,
 ) {
     val color = categoryColor(app.category)
@@ -112,30 +102,6 @@ fun AppCategoryRow(
             }
             Spacer(Modifier.width(Spacing.s))
             CategoryMenu(app.category, onChange)
-        }
-        val canToggleFriction = showFrictionControls &&
-            (app.category == AppCategory.DISTRACTING || app.category == AppCategory.NEUTRAL) &&
-            onToggleFriction != null
-        if (canToggleFriction) {
-            HorizontalDivider(Modifier.padding(start = 56.dp, top = Spacing.m, bottom = Spacing.xs, end = Spacing.s), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-            Row(Modifier.padding(start = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Launch pause", style = MaterialTheme.typography.labelLarge)
-                    val summary = buildList {
-                        app.frictionOverride?.fixedPauseSec?.let { add("${it}s fixed") }
-                        when (app.frictionOverride?.requireTimerPrompt) {
-                            true -> add("asks for a timer")
-                            false -> add("no timer prompt")
-                            null -> Unit
-                        }
-                    }.joinToString(" · ")
-                    if (summary.isNotEmpty()) Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                if (onCustomizeFriction != null && app.isFrictionEligible) {
-                    IconButton(onClick = onCustomizeFriction) { Icon(Icons.Outlined.Tune, contentDescription = "Customize ${app.displayName}'s pause") }
-                }
-                Switch(checked = app.isFrictionEligible, onCheckedChange = onToggleFriction, modifier = Modifier.padding(end = Spacing.s))
-            }
         }
     }
 }

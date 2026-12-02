@@ -1,4 +1,4 @@
-package com.celestiallemon.lagrange.ui.friction
+package com.celestiallemon.lagrange.ui.system
 
 import android.Manifest
 import android.app.Activity
@@ -69,7 +69,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
  * POST_NOTIFICATIONS first; when Android won't show the prompt again it points to the app's notification settings.
  */
 @Composable
-internal fun DigestSettingsCard(prefs: UserPrefs, vm: FrictionViewModel) {
+internal fun DigestSettingsCard(prefs: UserPrefs, vm: DigestSettingsViewModel) {
     val context = LocalContext.current
     val message by vm.digestMessage.collectAsStateWithLifecycle()
     var allowed by remember { mutableStateOf(context.notificationsAllowed()) }

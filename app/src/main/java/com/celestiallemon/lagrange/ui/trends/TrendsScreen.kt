@@ -70,8 +70,8 @@ import com.celestiallemon.lagrange.ui.components.RollingText
 import com.celestiallemon.lagrange.ui.components.SectionHeader
 import com.celestiallemon.lagrange.ui.components.Tag
 import com.celestiallemon.lagrange.ui.formatDurationShort
-import com.celestiallemon.lagrange.ui.friction.categoryColor
-import com.celestiallemon.lagrange.ui.friction.label
+import com.celestiallemon.lagrange.ui.components.categoryColor
+import com.celestiallemon.lagrange.ui.components.label
 import com.celestiallemon.lagrange.ui.theme.Lagrange
 import com.celestiallemon.lagrange.ui.theme.NumberStyles
 import com.celestiallemon.lagrange.ui.theme.Spacing

@@ -37,14 +37,6 @@ class ScreensScreenshotTest {
         com.celestiallemon.lagrange.ui.trends.TrendsContent(f.trends(), PaddingValues(), com.celestiallemon.lagrange.ui.trends.TrendsActions())
     }
 
-    @Test fun frictionLight() = compose.snapshot("friction-light") {
-        com.celestiallemon.lagrange.ui.friction.FrictionContent(f.friction("on"), PaddingValues(), null)
-    }
-
-    @Test fun frictionDark() = compose.snapshot("friction-dark", dark = true) {
-        com.celestiallemon.lagrange.ui.friction.FrictionContent(f.friction("snoozed"), PaddingValues(), null)
-    }
-
     @Test fun todayDark() = compose.snapshot("today-dark", dark = true) {
         TodayContent(f.today(status = DayStatus.SPIKE, distracting = 112 * 60_000L), f.stats, f.health, RecomputeProgress(), f.now, PaddingValues())
     }

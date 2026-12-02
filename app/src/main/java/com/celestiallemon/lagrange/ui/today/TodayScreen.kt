@@ -88,8 +88,8 @@ import com.celestiallemon.lagrange.ui.formatClock
 import com.celestiallemon.lagrange.ui.formatDay
 import com.celestiallemon.lagrange.ui.formatDuration
 import com.celestiallemon.lagrange.ui.formatDurationShort
-import com.celestiallemon.lagrange.ui.friction.categoryColor
-import com.celestiallemon.lagrange.ui.friction.label
+import com.celestiallemon.lagrange.ui.components.categoryColor
+import com.celestiallemon.lagrange.ui.components.label
 import com.celestiallemon.lagrange.ui.theme.Lagrange
 import com.celestiallemon.lagrange.ui.theme.Motion
 import com.celestiallemon.lagrange.ui.theme.NumberStyles
@@ -424,8 +424,8 @@ private fun WhereItWent(s: TodayState, modifier: Modifier) {
             "Where it went",
             info = Info(
                 "Categories",
-                "Distracting apps count toward your budget and can have a launch pause. Neutral apps (messaging, the " +
-                    "browser) are tracked normally. Utility apps (maps, banking, 2FA) are never paused. Excluded apps are left " +
+                "Distracting apps count toward your budget. Neutral apps (messaging, the " +
+                    "browser) are tracked normally. Utility apps (maps, banking, 2FA) are tracked separately. Excluded apps are left " +
                     "out of active time.\n\nChanging an app's category re-colours its whole history.",
             ),
         )
@@ -618,7 +618,6 @@ private fun DayDetails(s: TodayState, expanded: Boolean, onToggle: () -> Unit, m
                 "Quick checks" to r.microCheckCount.toString(),
                 "Rabbit holes" to r.rabbitHoleCount.toString(),
                 "Notifications" to r.notificationCount.toString(),
-                "Paused opens" to r.blockedAttemptCount.toString(),
                 "First pickup" to (r.firstPickupMs?.let { formatClock(it) } ?: "–"),
                 "Last active" to (r.lastActivityMs?.let { formatClock(it) } ?: "–"),
                 "Overnight" to (r.overnightGapMs?.let { formatDurationShort(it) } ?: "–"),

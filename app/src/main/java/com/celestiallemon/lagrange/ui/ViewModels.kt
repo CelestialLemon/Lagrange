@@ -95,14 +95,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _health = MutableStateFlow(PermissionHealthChecker.check(app))
     val health: StateFlow<PermissionHealth> = _health
 
-    init {
-        viewModelScope.launch {
-            com.celestiallemon.lagrange.friction.LagrangeAccessibilityService.readyState.collect {
-                _health.value = PermissionHealthChecker.check(getApplication())
-            }
-        }
-    }
-
     val harvesting: StateFlow<Boolean> = graph.afterReady { harvester.running }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
     val lastHarvest: StateFlow<HarvestResult?> = graph.afterReady { harvester.lastResult }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -151,7 +143,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     graph.timezoneTracker.check()
                     graph.heartbeatListenerIfConnected()
                 }
-                // Usage Access may have been revoked or the day rolled over while away: redraw the widget and tile.
+                // Usage Access may have been revoked or the day rolled over while away: redraw the widget.
                 graph.surfaces.requestRefresh()
             } catch (e: CancellationException) {
                 throw e
@@ -188,7 +180,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _destination = MutableStateFlow<com.celestiallemon.lagrange.Destination?>(null)
 
-    /** A tab another surface asked to open (widget, tile, digest); the shell consumes it once. */
+    /** A tab another surface asked to open (widget or digest); the shell consumes it once. */
     val destination: StateFlow<com.celestiallemon.lagrange.Destination?> = _destination
 
     fun openDestination(destination: com.celestiallemon.lagrange.Destination) {
@@ -204,7 +196,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-/** The categorization review used by onboarding and the Friction tab. */
+/** The categorization review used by onboarding. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CatalogViewModel(app: Application) : AndroidViewModel(app) {
     private val graph = app.graph
@@ -239,10 +231,6 @@ class CatalogViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setCategory(packageName: String, category: AppCategory) = viewModelScope.launch {
         withContext(Dispatchers.IO) { graph.catalog.setCategory(packageName, category) }
-    }
-
-    fun setFrictionOverride(packageName: String, override: com.celestiallemon.lagrange.domain.friction.AppFrictionOverride?) = viewModelScope.launch {
-        withContext(Dispatchers.IO) { graph.catalog.setFrictionOverride(packageName, override) }
     }
 
     fun confirmAndFinishOnboarding() = viewModelScope.launch {

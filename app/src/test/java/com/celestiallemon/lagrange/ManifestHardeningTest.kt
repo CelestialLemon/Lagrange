@@ -25,43 +25,27 @@ class ManifestHardeningTest {
         val requested = info.requestedPermissions.orEmpty().toSet()
         assertFalse("INTERNET must never be requested", "android.permission.INTERNET" in requested)
         assertFalse("android.permission.ACCESS_NETWORK_STATE" in requested)
-        assertFalse("SYSTEM_ALERT_WINDOW must never be requested (use TYPE_ACCESSIBILITY_OVERLAY)", "android.permission.SYSTEM_ALERT_WINDOW" in requested)
+        assertFalse("SYSTEM_ALERT_WINDOW must never be requested", "android.permission.SYSTEM_ALERT_WINDOW" in requested)
         assertEquals(0, info.applicationInfo!!.flags and ApplicationInfo.FLAG_ALLOW_BACKUP)
     }
 
     @Test
-    fun `accessibility service declares minimal window-only events and honest non-tool metadata`() {
+    fun `no accessibility service or focus tile is registered and the notification listener remains`() {
+        @Suppress("DEPRECATION")
+        val services = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SERVICES)
+            .services.orEmpty()
+        val permissions = services.mapNotNull { it.permission }.toSet()
+        assertFalse("android.permission.BIND_ACCESSIBILITY_SERVICE" in permissions)
+        assertFalse("android.permission.BIND_QUICK_SETTINGS_TILE" in permissions)
+        assertTrue("android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" in permissions)
         val manifest = File("src/main/AndroidManifest.xml").readText()
-        assertTrue(manifest.contains("LagrangeAccessibilityService"))
-        assertTrue(manifest.contains("android.permission.BIND_ACCESSIBILITY_SERVICE"))
-        assertFalse(manifest.contains("android.permission.SYSTEM_ALERT_WINDOW"))
-
-        val xml = File("src/main/res/xml/lagrange_accessibility_service.xml").readText()
-        assertTrue(xml.contains("android:accessibilityEventTypes=\"typeWindowStateChanged\""))
-        assertTrue(xml.contains("android:canRetrieveWindowContent=\"false\""))
-        assertTrue(xml.contains("android:isAccessibilityTool=\"false\""))
-        assertTrue(xml.contains("android:notificationTimeout=\"0\""))
-
-        val serviceInfo = context.packageManager.getServiceInfo(
-            android.content.ComponentName(context, com.celestiallemon.lagrange.friction.LagrangeAccessibilityService::class.java),
-            PackageManager.ComponentInfoFlags.of(PackageManager.GET_META_DATA.toLong()),
-        )
-        assertEquals("android.permission.BIND_ACCESSIBILITY_SERVICE", serviceInfo.permission)
-        assertTrue(serviceInfo.exported)
-        assertTrue(serviceInfo.metaData?.containsKey("android.accessibilityservice") == true)
+        assertFalse(manifest.contains("android.accessibilityservice.AccessibilityService"))
+        assertFalse(manifest.contains("android.service.quicksettings.action.QS_TILE"))
     }
 
     @Test
-    fun `widget receiver and Focus Boost tile are declared and locked to the system`() {
+    fun `widget receiver remains declared`() {
         val pm = context.packageManager
-        val tile = pm.getServiceInfo(
-            android.content.ComponentName(context, com.celestiallemon.lagrange.tile.FocusBoostTileService::class.java),
-            PackageManager.ComponentInfoFlags.of(PackageManager.GET_META_DATA.toLong()),
-        )
-        assertEquals("android.permission.BIND_QUICK_SETTINGS_TILE", tile.permission)
-        assertTrue(tile.exported)
-        assertTrue(tile.icon != 0)
-
         val widget = pm.getReceiverInfo(
             android.content.ComponentName(context, com.celestiallemon.lagrange.widget.LagrangeWidgetReceiver::class.java),
             PackageManager.ComponentInfoFlags.of(PackageManager.GET_META_DATA.toLong()),
@@ -69,7 +53,6 @@ class ManifestHardeningTest {
         assertTrue(widget.metaData?.containsKey("android.appwidget.provider") == true)
 
         val manifest = File("src/main/AndroidManifest.xml").readText()
-        assertTrue(manifest.contains("android.service.quicksettings.action.QS_TILE"))
         assertTrue(manifest.contains("android.appwidget.action.APPWIDGET_UPDATE"))
         // Boot refresh receiver only takes system broadcasts.
         val boot = pm.getReceiverInfo(

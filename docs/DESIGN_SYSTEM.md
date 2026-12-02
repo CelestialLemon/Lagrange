@@ -1,5 +1,8 @@
 # Orbit — the Lagrange design system
 
+> Historical design reference: Friction, accessibility overlays, Snooze and the Focus Boost tile were retired. See the README for current behavior.
+
+
 Lagrange is an instrument for looking at your own behaviour. It should feel like a well-made one: calm, precise,
 honest about what it doesn't know, and with a little warmth so it never feels like surveillance. *Orbit* is the
 system that makes every screen feel that way. It is Material 3 underneath, with three things on top: a voice

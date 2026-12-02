@@ -25,17 +25,11 @@ data class WidgetInput(
      * that landed without a rebuild doesn't move it, so it is what freshness is judged by.
      */
     val dataThroughMs: Long? = null,
-    val frictionEnabled: Boolean = false,
-    val accessibilityConnected: Boolean = false,
-    val focusBoostUntilMs: Long? = null,
-    val snoozeUntilMs: Long? = null,
 )
 
 enum class WidgetStatus { ON_TRACK, NEAR_BUDGET, OVER_BUDGET, GRANT_ACCESS, COVERAGE_GAP, WAITING }
 
-enum class WidgetBadgeKind { FOCUS_BOOST, SNOOZED, SET_UP_FRICTION }
 
-data class WidgetBadge(val kind: WidgetBadgeKind, val text: String)
 
 /** Everything the widget draws, as text and one progress fraction; no Android types, so it is unit-testable. */
 data class WidgetState(
@@ -50,8 +44,7 @@ data class WidgetState(
     val streakLabel: String,
     val streakText: String,
     val longestText: String,
-    val badge: WidgetBadge?,
-    /** When the state goes stale on its own (a boost or snooze ending); the refresher re-renders then. */
+    /** When the state goes stale on its own (the data becoming stale); the refresher re-renders then. */
     val nextChangeAtMs: Long? = null,
 ) {
     companion object {
@@ -64,7 +57,6 @@ data class WidgetState(
             streakLabel = "Phone-free",
             streakText = "—",
             longestText = "—",
-            badge = null,
         )
     }
 }
@@ -87,12 +79,9 @@ object WidgetStateCalculator {
     const val STALE_TAIL_MS = 2 * 60 * 60_000L
 
     fun compute(input: WidgetInput, clock: (Long) -> String): WidgetState {
-        val badge = badge(input, clock)
         val dataThrough = input.dataThroughMs
         val tailStale = dataThrough == null || input.nowMs - dataThrough > STALE_TAIL_MS
         val nextChange = listOfNotNull(
-            input.focusBoostUntilMs?.takeIf { it > input.nowMs },
-            input.snoozeUntilMs?.takeIf { it > input.nowMs },
             // Redraw when the data goes stale, so "On track" can't outlive the last rebuild unnoticed.
             dataThrough?.let { it + STALE_TAIL_MS + 1 }?.takeIf { it > input.nowMs },
         ).minOrNull()
@@ -106,13 +95,13 @@ object WidgetStateCalculator {
         val budgetText = if (budget > 0) "of ${DigestComposer.duration(budget)} budget" else "no budget set"
 
         if (!input.hasUsageAccess) {
-            return WidgetState(WidgetStatus.GRANT_ACCESS, "Grant access", "—", "Usage Access is off", 0f, streakLabel, "—", "—", badge, nextChange)
+            return WidgetState(WidgetStatus.GRANT_ACCESS, "Grant access", "—", "Usage Access is off", 0f, streakLabel, "—", "—", nextChange)
         }
         val harvestStale = input.lastHarvestAtMs != null && input.nowMs - input.lastHarvestAtMs > STALE_HARVEST_MS
         if (!input.hasRollup) {
             val status = if (harvestStale) WidgetStatus.COVERAGE_GAP else WidgetStatus.WAITING
             val label = if (harvestStale) "Coverage gap" else "Waiting for data"
-            return WidgetState(status, label, "—", budgetText, 0f, streakLabel, "—", "—", badge, nextChange)
+            return WidgetState(status, label, "—", budgetText, 0f, streakLabel, "—", "—", nextChange)
         }
         val gap = harvestStale || dayGap || tailStale
         val used = input.distractingMs.coerceAtLeast(0)
@@ -143,7 +132,6 @@ object WidgetStateCalculator {
             streakLabel = streakLabel,
             streakText = streakText,
             longestText = longest,
-            badge = badge,
             nextChangeAtMs = nextChange,
         )
     }
@@ -163,47 +151,4 @@ object WidgetStateCalculator {
         }
     }
 
-    private fun badge(input: WidgetInput, clock: (Long) -> String): WidgetBadge? {
-        val boost = input.focusBoostUntilMs?.takeIf { it > input.nowMs }
-        val snooze = input.snoozeUntilMs?.takeIf { it > input.nowMs }
-        return when {
-            !input.frictionEnabled -> null
-            !input.accessibilityConnected -> WidgetBadge(WidgetBadgeKind.SET_UP_FRICTION, "Friction paused · set up")
-            boost != null -> WidgetBadge(WidgetBadgeKind.FOCUS_BOOST, "Focus Boost until ${clock(boost)}")
-            snooze != null -> WidgetBadge(WidgetBadgeKind.SNOOZED, "Snoozed until ${clock(snooze)}")
-            else -> null
-        }
-    }
-}
-
-/** The Quick Settings tile's look for one moment. */
-data class TileModel(val active: Boolean, val subtitle: String)
-
-enum class TileAction { ACTIVATE_BOOST, SNOOZE, CANCEL_SNOOZE, OPEN_SETUP }
-
-/**
- * "Focus Boost 1h" tile (spec §5.5): a tap starts the 1-hour boost; a tap while it runs switches to a 1-hour snooze
- * (ending the boost); a tap while snoozed ends the snooze. So the tile cycles Off → Boost → Snoozed → Off. Without a
- * connected accessibility service it opens friction setup instead of pretending to work.
- */
-object FocusBoostTileModel {
-    fun model(frictionReady: Boolean, boostRemainingMs: Long, snoozeRemainingMs: Long): TileModel = when {
-        !frictionReady -> TileModel(active = false, subtitle = "Set up friction")
-        boostRemainingMs > 0 -> TileModel(active = true, subtitle = "1h · ${remaining(boostRemainingMs)} left")
-        snoozeRemainingMs > 0 -> TileModel(active = false, subtitle = "Snoozed · ${remaining(snoozeRemainingMs)} left")
-        else -> TileModel(active = false, subtitle = "Off")
-    }
-
-    fun onClick(frictionReady: Boolean, boostRemainingMs: Long, snoozeRemainingMs: Long): TileAction = when {
-        !frictionReady -> TileAction.OPEN_SETUP
-        boostRemainingMs > 0 -> TileAction.SNOOZE
-        snoozeRemainingMs > 0 -> TileAction.CANCEL_SNOOZE
-        else -> TileAction.ACTIVATE_BOOST
-    }
-
-    /** Whole minutes, rounded up, so a fresh boost reads "60m" and the last seconds read "1m", never "0m". */
-    private fun remaining(ms: Long): String {
-        val minutes = (ms + 59_999) / 60_000
-        return if (minutes > 60) "${minutes / 60}h${if (minutes % 60 > 0) " ${minutes % 60}m" else ""}" else "${minutes}m"
-    }
 }

@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.PhonelinkLock
-import androidx.compose.material.icons.outlined.SelfImprovement
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +48,7 @@ import com.celestiallemon.lagrange.ui.components.LeadingIcon
 import com.celestiallemon.lagrange.ui.components.ListRow
 import com.celestiallemon.lagrange.ui.components.OrbitMark
 import com.celestiallemon.lagrange.ui.components.RowGroup
-import com.celestiallemon.lagrange.ui.friction.AppCategoryRow
+import com.celestiallemon.lagrange.ui.components.AppCategoryRow
 import com.celestiallemon.lagrange.ui.system.PermissionList
 import com.celestiallemon.lagrange.ui.theme.Motion
 import com.celestiallemon.lagrange.ui.theme.ProvideScreenArrival
@@ -174,7 +173,7 @@ private fun Welcome() {
         Column(Modifier.rise(1), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
             Text("Meet Lagrange", style = MaterialTheme.typography.displaySmall)
             Text(
-                "An honest record of how you use your phone, and gentle help to use it the way you mean to.",
+                "An honest, private record of how you use your phone.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -182,7 +181,6 @@ private fun Welcome() {
         RowGroup(Modifier.padding(top = Spacing.s).rise(2)) {
             ListRow("Stays on this phone", supporting = "No internet permission at all. Nothing leaves unless you save a file.", leading = { LeadingIcon(Icons.Outlined.PhonelinkLock, Tone.Brand) })
             ListRow("Honest numbers", supporting = "Gaps in recording are shown, never counted as a quiet day.", leading = { LeadingIcon(Icons.Outlined.Insights, Tone.Brand) })
-            ListRow("Gentle, not locked", supporting = "Short pauses you can always pass, measured by what actually helps.", leading = { LeadingIcon(Icons.Outlined.SelfImprovement, Tone.Brand) })
         }
         Spacer(Modifier.width(1.dp))
     }
