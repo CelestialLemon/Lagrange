@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.celestiallemon.lagrange.AppGraph
 import com.celestiallemon.lagrange.data.RecomputeProgress
 import com.celestiallemon.lagrange.data.db.LagrangeDatabase
 import com.celestiallemon.lagrange.data.TodayComparison
@@ -79,30 +80,13 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val state: StateFlow<TodayState?> = today.flatMapLatest { date ->
-        val key = date.toString()
-        val dao = graph.database.derivedDao()
-        val rollup = dao.observeDailyRollup(key)
-        val sessions = combine(dao.observeSessions(key), dao.observeSegments(key)) { s, g ->
-            val bySession = g.groupBy { it.sessionId }
-            s.map { EpisodeUi(it, bySession[it.id].orEmpty()) }
-        }
-        val packages = graph.database.packageDao().observeAll().map { rows -> rows.associateBy { it.id } }
+        val rollup = graph.database.derivedDao().observeDailyRollup(date.toString())
         // Any rebuild of today's row (usage, baseline or status) or the clock moving the cutoff refreshes the slice.
         val comparison = combine(rollup, minuteTickFlow()) { r, now -> listOf(r?.activeUsageMs, r?.baselineMedianMs, r?.dayStatus, now / COMPARISON_REFRESH_MS) }
             .distinctUntilChanged()
             .mapLatest { runCatching { graph.derived.todayComparison() }.getOrNull() }
-        val first = combine(rollup, sessions, dao.observeAppRollups(key), packages) { r, s, a, p -> Partial(r, s, a, p) }
-        combine(first, dao.observeNote(key), graph.preferences.prefs.map { it.dailyBudgetMs }, comparison) { f, note, budget, cmp ->
-            TodayState(date, f.rollup, f.episodes, f.apps, f.packages, note, budget, cmp?.takeIf { it.date == date })
-        }
+        graph.dayState(date, comparison, budgetFromPrefs = true)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    private data class Partial(
-        val rollup: DailyRollupEntity?,
-        val episodes: List<EpisodeUi>,
-        val apps: List<DailyAppRollupEntity>,
-        val packages: Map<Long, PackageEntity>,
-    )
 
     private val openDetail = MutableStateFlow<String?>(null)
 
@@ -151,6 +135,34 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
 internal suspend fun loadSessionDetail(db: LagrangeDatabase, episode: EpisodeUi): SessionDetail {
     val notif = episode.session.triggerNotificationId?.let { db.rawNotificationDao().byId(it) }
     return SessionDetail(episode.session.episodeKey, notif)
+}
+
+private data class DayPartial(
+    val rollup: DailyRollupEntity?,
+    val episodes: List<EpisodeUi>,
+    val apps: List<DailyAppRollupEntity>,
+    val packages: Map<Long, PackageEntity>,
+)
+
+/**
+ * Everything one logical day shows, kept live: its rollup, sessions with their segments, per-app totals, the
+ * package table and the note. Today passes its baseline comparison and the budget as it is now; an earlier day
+ * shows the budget that applied then ([budgetFromPrefs] false), falling back to today's when none was recorded.
+ */
+internal fun AppGraph.dayState(date: LocalDate, comparison: Flow<TodayComparison?>, budgetFromPrefs: Boolean): Flow<TodayState> {
+    val key = date.toString()
+    val dao = database.derivedDao()
+    val rollup = dao.observeDailyRollup(key)
+    val sessions = combine(dao.observeSessions(key), dao.observeSegments(key)) { s, g ->
+        val bySession = g.groupBy { it.sessionId }
+        s.map { EpisodeUi(it, bySession[it.id].orEmpty()) }
+    }
+    val packages = database.packageDao().observeAll().map { rows -> rows.associateBy { it.id } }
+    val first = combine(rollup, sessions, dao.observeAppRollups(key), packages) { r, s, a, p -> DayPartial(r, s, a, p) }
+    return combine(first, dao.observeNote(key), preferences.prefs.map { it.dailyBudgetMs }, comparison) { f, note, budget, cmp ->
+        val dayBudget = if (budgetFromPrefs) budget else f.rollup?.budgetTargetMs ?: budget
+        TodayState(date, f.rollup, f.episodes, f.apps, f.packages, note, dayBudget, cmp?.takeIf { it.date == date })
+    }
 }
 
 /** One row of the Debug Timeline Inspector: raw facts on the left, what Lagrange made of them on the right. */

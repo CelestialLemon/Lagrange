@@ -53,6 +53,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.celestiallemon.lagrange.data.db.AppCategory
 import com.celestiallemon.lagrange.domain.AppRow
 import com.celestiallemon.lagrange.domain.AppSort
+import com.celestiallemon.lagrange.domain.DailyMetrics
+import com.celestiallemon.lagrange.domain.DayBreakdown
+import com.celestiallemon.lagrange.domain.DayQuality
 import com.celestiallemon.lagrange.domain.TrendMetric
 import com.celestiallemon.lagrange.domain.TrendReport
 import com.celestiallemon.lagrange.domain.WindowKind
@@ -83,8 +86,8 @@ import kotlin.math.roundToInt
 
 /** Pickups and episodes share one entry in the metric menu, with a toggle in the chart. */
 private enum class MetricChoice(val label: String, val metrics: List<TrendMetric>) {
+    ACTIVE("Screen time by category", listOf(TrendMetric.ACTIVE_USAGE)),
     DISTRACTING("Distracting time", listOf(TrendMetric.DISTRACTING)),
-    ACTIVE("Active time", listOf(TrendMetric.ACTIVE_USAGE)),
     SCREEN("Screen on", listOf(TrendMetric.TOTAL_SCREEN)),
     PICKUPS("Pickups & sessions", listOf(TrendMetric.PHYSICAL_PICKUPS, TrendMetric.EPISODES)),
     GLANCES("Glances", listOf(TrendMetric.GLANCES)),
@@ -92,11 +95,12 @@ private enum class MetricChoice(val label: String, val metrics: List<TrendMetric
     ;
 
     companion object {
-        fun of(m: TrendMetric) = entries.firstOrNull { m in it.metrics } ?: DISTRACTING
+        fun of(m: TrendMetric) = entries.firstOrNull { m in it.metrics } ?: ACTIVE
     }
 }
 
 private const val APPS_PAGE = 25
+private const val DAYS_PAGE = 7
 
 /** Everything Trends shows, from the view model. */
 class TrendsUiModel(
@@ -117,10 +121,11 @@ class TrendsActions(
     val onSort: (AppSort) -> Unit = {},
     val onRetry: () -> Unit = {},
     val onOpenApp: (Long) -> Unit = {},
+    val onOpenDay: (LocalDate) -> Unit = {},
 )
 
 @Composable
-fun TrendsScreen(padding: PaddingValues, onOpenApp: (Long) -> Unit, vm: TrendsViewModel = viewModel()) {
+fun TrendsScreen(padding: PaddingValues, onOpenApp: (Long) -> Unit, onOpenDay: (LocalDate) -> Unit = {}, vm: TrendsViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val report by vm.report.collectAsStateWithLifecycle()
     val apps by vm.apps.collectAsStateWithLifecycle()
@@ -131,16 +136,18 @@ fun TrendsScreen(padding: PaddingValues, onOpenApp: (Long) -> Unit, vm: TrendsVi
     TrendsContent(
         TrendsUiModel(ui, report, apps, metric, query, category, sort),
         padding,
-        TrendsActions(vm::setWindow, vm::setMetric, vm::setQuery, vm::setCategory, vm::setSort, vm::retry, onOpenApp),
+        TrendsActions(vm::setWindow, vm::setMetric, vm::setQuery, vm::setCategory, vm::setSort, vm::retry, onOpenApp, onOpenDay),
     )
 }
 
 @Composable
 fun TrendsContent(model: TrendsUiModel, padding: PaddingValues, actions: TrendsActions) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    var ma7 by rememberSaveable { mutableStateOf(true) }
+    // Off by default: with stacked bars, a trend line is one more thing to read. One tap turns it on.
+    var ma7 by rememberSaveable { mutableStateOf(false) }
     var ma28 by rememberSaveable { mutableStateOf(false) }
     var appsShown by rememberSaveable { mutableIntStateOf(APPS_PAGE) }
+    var daysShown by rememberSaveable { mutableIntStateOf(DAYS_PAGE) }
     val ui = model.ui
     val loaded = ui.overview
     val r = model.report
@@ -180,7 +187,12 @@ fun TrendsContent(model: TrendsUiModel, padding: PaddingValues, actions: TrendsA
         item("chart") {
             val bar = barColor(r.metric)
             val selectedDate = selected?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-            ChartPanel(r, bar, ma7, ma28, { ma7 = !ma7 }, { ma28 = !ma28 }, selectedDate, { selected = it?.toString() }, actions.onMetric, Modifier.rise(2))
+            ChartPanel(
+                r, bar, ma7, ma28, { ma7 = !ma7 }, { ma28 = !ma28 }, selectedDate, { selected = it?.toString() }, actions.onMetric,
+                days = loaded?.data?.days.orEmpty(),
+                onOpenDay = actions.onOpenDay,
+                modifier = Modifier.rise(2),
+            )
         }
         item("coverage") {
             Row(Modifier.rise(3).padding(horizontal = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
@@ -201,6 +213,25 @@ fun TrendsContent(model: TrendsUiModel, padding: PaddingValues, actions: TrendsA
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
                 SectionHeader("Weekdays and weekends", supporting = "${r.metric.label}, average per covered day")
                 WeekSplitContent(r.split, r.metric.unit, barColor(r.metric))
+            }
+        }
+
+        // Day by day, newest first: the way into any single day of history.
+        val data = loaded?.data
+        val history = data?.range?.dates()?.asReversed()?.mapNotNull { data.days[it] }?.filter { it.quality != DayQuality.NO_DATA }.orEmpty()
+        if (history.isNotEmpty()) {
+            item("history-header") {
+                SectionHeader("Day by day", supporting = "Tap a day for every app you used")
+            }
+            items(history.take(daysShown), key = { "day-${it.date}" }) { d ->
+                DayHistoryRow(d, data?.today, onClick = { actions.onOpenDay(d.date) })
+            }
+            if (history.size > daysShown) {
+                item("history-more") {
+                    TextButton(onClick = { daysShown += DAYS_PAGE * 2 }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Show ${minOf(DAYS_PAGE * 2, history.size - daysShown)} more days")
+                    }
+                }
             }
         }
 
@@ -286,9 +317,16 @@ private fun ChartPanel(
     selected: LocalDate?,
     onSelect: (LocalDate?) -> Unit,
     onMetric: (TrendMetric) -> Unit,
+    days: Map<LocalDate, DailyMetrics>,
+    onOpenDay: (LocalDate) -> Unit,
     modifier: Modifier,
 ) {
     val metric = r.metric
+    val stacked = metric == TrendMetric.ACTIVE_USAGE
+    val stackColors = DayBreakdown.COUNTED.map { categoryColor(it) }
+    val stack = remember(days, stacked) {
+        if (!stacked) null else days.mapValues { (_, d) -> listOf(d.distractingMs.toDouble(), d.neutralMs.toDouble(), d.utilityMs.toDouble()) }
+    }
     val colors = rememberTrendColors(bar = bar)
     val budget = r.points.lastOrNull { it.reference != null }?.reference
     val refLabel = budget?.let { "Budget ${formatDurationShort(it.toLong())}" }
@@ -313,22 +351,28 @@ private fun ChartPanel(
             onSelect = onSelect,
             description = "${metric.label} over ${r.range.days} days, averaging ${formatMetric(r.coveredMean, metric.unit)} per covered day",
             colors = colors,
+            stack = stack,
+            stackColors = stackColors,
         )
+        if (stacked) CategoryKey(DayBreakdown.COUNTED.zip(stackColors))
         ChartLegend(ma7, ma28, refLabel?.let { "Daily budget" }, colors, toggle7, toggle28)
         val point = selected?.let { d -> r.points.firstOrNull { it.date == d } }
         if (point != null) {
+            val d = days[point.date]
             DayCallout(
                 point,
                 metric.unit,
-                valueLabel = metric.label,
+                valueLabel = if (stacked) "screen time" else metric.label,
                 secondaryLabel = if (metric == TrendMetric.PHYSICAL_PICKUPS) "sessions" else null,
+                parts = if (stacked && d != null) DayBreakdown.COUNTED.zip(listOf(d.distractingMs, d.neutralMs, d.utilityMs)) else null,
+                onOpen = if (point.sample.quality != DayQuality.NO_DATA) ({ onOpenDay(point.date) }) else null,
             )
         } else {
             Text(
                 if (metric == TrendMetric.PHYSICAL_PICKUPS) {
-                    "The inner bar is sessions (unlocks, quick locks merged). Tap a day for details."
+                    "The inner bar is sessions (unlocks, quick locks merged). Tap a bar to see that day."
                 } else {
-                    "Tap a day for details."
+                    "Tap a bar to see that day."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

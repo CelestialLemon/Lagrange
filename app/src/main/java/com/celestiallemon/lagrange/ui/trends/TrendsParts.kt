@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.TrendingDown
 import androidx.compose.material.icons.automirrored.outlined.TrendingFlat
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
@@ -46,7 +48,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.celestiallemon.lagrange.data.db.AppCategory
 import com.celestiallemon.lagrange.data.db.DayStatus
+import com.celestiallemon.lagrange.domain.DailyMetrics
 import com.celestiallemon.lagrange.domain.DateRange
 import com.celestiallemon.lagrange.domain.DayAverage
 import com.celestiallemon.lagrange.domain.DayQuality
@@ -56,7 +60,13 @@ import com.celestiallemon.lagrange.domain.TrendPoint
 import com.celestiallemon.lagrange.domain.TrendWindow
 import com.celestiallemon.lagrange.domain.WeekSplit
 import com.celestiallemon.lagrange.domain.WindowKind
+import com.celestiallemon.lagrange.ui.components.Dot
+import com.celestiallemon.lagrange.ui.components.Panel
+import com.celestiallemon.lagrange.ui.components.Segment
+import com.celestiallemon.lagrange.ui.components.SplitMeter
 import com.celestiallemon.lagrange.ui.components.Stat
+import com.celestiallemon.lagrange.ui.components.categoryColor
+import com.celestiallemon.lagrange.ui.components.label
 import com.celestiallemon.lagrange.ui.components.StatStrip
 import com.celestiallemon.lagrange.ui.components.Tag
 import com.celestiallemon.lagrange.ui.formatDay
@@ -294,7 +304,14 @@ private fun LineSwatch(color: Color, dashed: Boolean) {
 
 /** The tapped day, shown under the chart: date, value, averages and what kind of day it was. */
 @Composable
-fun DayCallout(p: TrendPoint, unit: MetricUnit, valueLabel: String, secondaryLabel: String?) {
+fun DayCallout(
+    p: TrendPoint,
+    unit: MetricUnit,
+    valueLabel: String,
+    secondaryLabel: String?,
+    parts: List<Pair<AppCategory, Long>>? = null,
+    onOpen: (() -> Unit)? = null,
+) {
     val s = p.sample
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
@@ -324,9 +341,83 @@ fun DayCallout(p: TrendPoint, unit: MetricUnit, valueLabel: String, secondaryLab
             }
             val avgs = listOfNotNull(p.ma7?.let { "7-day ${formatMetric(it, unit)}" }, p.ma28?.let { "28-day ${formatMetric(it, unit)}" }, p.reference?.let { "line ${formatMetric(it, unit)}" })
             if (avgs.isNotEmpty()) Text(avgs.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (parts != null && parts.any { it.second > 0 }) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+                    parts.filter { it.second > 0 }.forEach { (c, ms) ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Dot(categoryColor(c), size = 8.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text("${c.label} ${formatDurationShort(ms)}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
             if (!s.quality.countsAsCovered && s.value != null) {
                 Text("Shown as observed, but left out of averages and comparisons.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (onOpen != null) {
+                TextButton(onClick = onOpen, modifier = Modifier.align(Alignment.End), contentPadding = PaddingValues(horizontal = Spacing.s)) {
+                    Text("See this day")
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
+/** Which colour is which category, under a stacked chart. */
+@Composable
+fun CategoryKey(entries: List<Pair<AppCategory, Color>>) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+        entries.forEach { (c, color) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Dot(color, size = 8.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(c.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+// -- Day by day ----------------------------------------------------------------------------------------------------
+
+/** One day of history: its screen time split by category, and the way into it. */
+@Composable
+fun DayHistoryRow(d: DailyMetrics, today: LocalDate?, onClick: () -> Unit) {
+    val title = when (d.date) {
+        today -> "Today"
+        today?.minusDays(1) -> "Yesterday"
+        else -> formatDay(d.date)
+    }
+    Panel(onClick = onClick, onClickLabel = "Open $title", padding = PaddingValues(horizontal = Spacing.l, vertical = Spacing.m), spacing = Spacing.s) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "${formatDurationShort(d.distractingMs)} distracting · ${d.pickups} pickups",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (d.quality == DayQuality.PARTIAL || d.quality == DayQuality.IN_PROGRESS) {
+                Tag(d.quality.label, tone = d.quality.tone)
+                Spacer(Modifier.width(Spacing.s))
+            }
+            Text(
+                (if (d.quality == DayQuality.PARTIAL) "≥ " else "") + formatDurationShort(d.activeMs),
+                style = NumberStyles.inline,
+            )
+            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (d.activeMs > 0) {
+            SplitMeter(
+                listOf(
+                    Segment(d.distractingMs.toFloat(), categoryColor(AppCategory.DISTRACTING)),
+                    Segment(d.neutralMs.toFloat(), categoryColor(AppCategory.NEUTRAL)),
+                    Segment(d.utilityMs.toFloat(), categoryColor(AppCategory.UTILITY)),
+                ),
+                height = 6.dp,
+            )
         }
     }
 }

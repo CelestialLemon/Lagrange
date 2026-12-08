@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -20,6 +21,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
@@ -49,6 +51,7 @@ import kotlin.math.max
 
 private val axisDate = DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())
 private val axisMonth = DateTimeFormatter.ofPattern("MMM yy", Locale.getDefault())
+private val axisWeekday = DateTimeFormatter.ofPattern("EEE", Locale.getDefault())
 
 /** Colours a trend chart draws with; resolved from the theme by [rememberTrendColors]. */
 data class TrendColors(
@@ -108,6 +111,9 @@ fun TrendChart(
     modifier: Modifier = Modifier,
     height: Dp = 220.dp,
     colors: TrendColors = rememberTrendColors(),
+    /** Optional parts of each day's bar (e.g. time by category), drawn bottom up in [stackColors]. */
+    stack: Map<LocalDate, List<Double>>? = null,
+    stackColors: List<Color> = emptyList(),
 ) {
     val measurer = rememberTextMeasurer()
     val labelStyle = NumberStyles.axis.copy(color = colors.label, fontSize = 10.sp)
@@ -197,7 +203,25 @@ fun TrendChart(
                 DayQuality.NO_DATA -> colors.muted
             }
             val top = zeroY + (y(value) - zeroY) * g0
-            if (abs(zeroY - top) >= 0.5f) {
+            val parts = stack?.get(p.date)?.takeIf { !partial && it.sum() > 0 && it.size <= stackColors.size }
+            if (parts != null && abs(zeroY - top) >= 0.5f) {
+                // Stacked: one rounded bar, cut into its parts from the baseline up.
+                val r = Rect(left, minOf(top, zeroY), left + barW, maxOf(top, zeroY))
+                val alpha = when (s.quality) {
+                    DayQuality.BACKFILL -> 0.55f
+                    DayQuality.IN_PROGRESS -> 0.45f
+                    else -> 1f
+                }
+                clipPath(Path().apply { addRoundRect(RoundRect(r, radius)) }) {
+                    val sum = parts.sum()
+                    var y0 = r.bottom
+                    parts.forEachIndexed { k, v ->
+                        val h = r.height * (v / sum).toFloat()
+                        if (h > 0f) drawRect(stackColors[k].copy(alpha = stackColors[k].alpha * alpha), Offset(left, y0 - h), Size(barW, h))
+                        y0 -= h
+                    }
+                }
+            } else if (abs(zeroY - top) >= 0.5f) {
                 val r = Rect(left, minOf(top, zeroY), left + barW, maxOf(top, zeroY))
                 drawRoundRect(fill, r.topLeft, r.size, radius)
                 if (partial) {
@@ -267,7 +291,16 @@ fun TrendChart(
         if (showMa28) smoothLine(points.map { it.ma28 }, plot, slot, ::y, colors.ma28.copy(alpha = colors.ma28.alpha * lineAlpha), 1.5.dp.toPx(), PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
         if (showMa7) smoothLine(points.map { it.ma7 }, plot, slot, ::y, colors.ma7.copy(alpha = colors.ma7.alpha * lineAlpha), 2.dp.toPx())
 
-        // X labels: first, middle and last day.
+        // X labels: every weekday for a week or two; otherwise first, middle and last day.
+        if (points.size <= 14) {
+            points.forEachIndexed { i, p ->
+                val text = if (points.size <= 7) axisWeekday.format(p.date) else p.date.dayOfMonth.toString()
+                val layout = measurer.measure(text, labelStyle)
+                val cx = plot.left + slot * i + slot / 2
+                drawText(layout, topLeft = Offset(cx - layout.size.width / 2, plot.bottom + 4.dp.toPx()))
+            }
+            return@Canvas
+        }
         val idx = listOf(0, points.size / 2, points.lastIndex).distinct()
         val fmt = if (points.size > 200) axisMonth else axisDate
         idx.forEachIndexed { k, i ->

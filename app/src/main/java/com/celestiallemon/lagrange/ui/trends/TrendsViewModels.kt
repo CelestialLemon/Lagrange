@@ -135,7 +135,7 @@ class TrendsViewModel(app: Application) : AndroidViewModel(app) {
     private val graph = app.graph
 
     val window = MutableStateFlow(TrendWindow.DEFAULT)
-    val metric = MutableStateFlow(TrendMetric.DISTRACTING)
+    val metric = MutableStateFlow(TrendMetric.ACTIVE_USAGE)
     val query = MutableStateFlow("")
     val category = MutableStateFlow<AppCategory?>(null)
     val sort = MutableStateFlow(AppSort.TIME)

@@ -21,8 +21,8 @@ measurement carries visible coverage so incomplete days never masquerade as quie
 
 | Tab | What it shows |
 | --- | --- |
-| **Today** | Distracting time against your daily budget and weekday/weekend baseline, current and longest phone-free stretch, a day note, the category bar, and the reconstructed session timeline (tap a session for its hop chain and trigger evidence). |
-| **Trends** | 7D to All-Time (or custom) charts with weekday/weekend splits, the budget line and coverage-gap shading, plus a searchable app list leading to the per-app deep dive. |
+| **Today** | Distracting time against your daily budget and against the day's total screen time, your usual, pickups and the phone-free stretch, a day note, a two-ring sunburst of where the time went (categories inside, apps outside) and every app used with its time and opens. The reconstructed session timeline is folded into one card until you open it (tap a session for its hop chain and trigger evidence). *Earlier days* opens your history. |
+| **Trends** | 7D to All-Time (or custom) charts. The default chart stacks each day's screen time by category; other metrics (distracting, pickups, glances, rabbit holes…) keep the budget line, moving averages and coverage-gap shading. Tap a bar, or a row in *Day by day*, to open that day: step day by day or pick a date and see its budget, screen time, every app and its sessions, like Digital Wellbeing's history. Weekday/weekend splits and a searchable app list lead to the per-app deep dive. |
 | **Settings** | Permission Health (including hibernation checks), collection stats, backups and exports, Reflection Digest settings, the logical-day rollover, and the Debug Timeline Inspector. |
 
 ### Home-screen widget

@@ -125,7 +125,7 @@ object ScreenFixtures {
     }
 
     /** 90 days of history with a gentle downward trend, a few partial days and a gap, run through the real calculator. */
-    fun trends(): com.celestiallemon.lagrange.ui.trends.TrendsUiModel {
+    fun trends(metric: com.celestiallemon.lagrange.domain.TrendMetric = com.celestiallemon.lagrange.domain.TrendMetric.DISTRACTING): com.celestiallemon.lagrange.ui.trends.TrendsUiModel {
         val window = com.celestiallemon.lagrange.domain.TrendWindow(com.celestiallemon.lagrange.domain.WindowKind.D30)
         val start = date.minusDays(89)
         val rnd = java.util.Random(7)
@@ -147,13 +147,13 @@ object ScreenFixtures {
                 else -> DayStatus.NORMAL
             }
             d to com.celestiallemon.lagrange.domain.DailyMetrics(
-                d, quality, distractingMs = (mins * MIN).toLong(), activeMs = (mins * 2.4 * MIN).toLong(), screenMs = (mins * 2.8 * MIN).toLong(),
+                d, quality, distractingMs = (mins * MIN).toLong(), neutralMs = (mins * MIN).toLong(), utilityMs = (mins * 0.4 * MIN).toLong(), activeMs = (mins * 2.4 * MIN).toLong(), screenMs = (mins * 2.8 * MIN).toLong(),
                 episodes = (mins / 4).toInt(), pickups = (mins / 2.6).toInt(), glances = 18, rabbitHoles = if (mins > 100) 2 else 0,
                 budgetMs = 90 * MIN, dayStatus = status,
             )
         }
         val range = com.celestiallemon.lagrange.domain.DateRange(date.minusDays(29), date)
-        val report = com.celestiallemon.lagrange.domain.TrendCalculator.report(com.celestiallemon.lagrange.domain.TrendMetric.DISTRACTING, window, range, days)
+        val report = com.celestiallemon.lagrange.domain.TrendCalculator.report(metric, window, range, days)
         fun row(id: Long, avgMin: Double, opens: Int, trend: Double?, goal: Long? = null): com.celestiallemon.lagrange.domain.AppRow {
             val p = packages.getValue(id)
             return com.celestiallemon.lagrange.domain.AppRow(
@@ -165,7 +165,7 @@ object ScreenFixtures {
         val dataset = com.celestiallemon.lagrange.data.TrendDataset(date, window, range, days, start)
         return com.celestiallemon.lagrange.ui.trends.TrendsUiModel(
             com.celestiallemon.lagrange.ui.trends.TrendsUiState(window, com.celestiallemon.lagrange.data.TrendsOverview(dataset, apps), loading = false),
-            report, apps, com.celestiallemon.lagrange.domain.TrendMetric.DISTRACTING, "", null, com.celestiallemon.lagrange.domain.AppSort.TIME,
+            report, apps, metric, "", null, com.celestiallemon.lagrange.domain.AppSort.TIME,
         )
     }
 }
