@@ -68,7 +68,7 @@ fun TrendsTab(
                 DrillIn(
                     top = app,
                     onBack = { nav.onApp(null) },
-                    base = { saveable.SaveableStateProvider("day") { if (shownDay != null) DayScreen(shownDay, padding, onBack = { nav.onDay(null) }, onOpenApp = { nav.onApp(it) }) } },
+                    base = { saveable.SaveableStateProvider("day") { if (shownDay != null) DayScreen(shownDay, onDate = { nav.onDay(it) }, padding = padding, onBack = { nav.onDay(null) }, onOpenApp = { nav.onApp(it) }) } },
                     detail = { AppLayer(it) },
                 )
             } else if (shownApp != null) {

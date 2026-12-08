@@ -71,7 +71,7 @@ data class DayBreakdown(val totalMs: Long, val categories: List<CategorySlice>, 
 sealed interface SunburstKey {
     data class Category(val category: AppCategory) : SunburstKey
 
-    data class App(val pkgId: Long) : SunburstKey
+    data class App(val pkgId: Long, val category: AppCategory) : SunburstKey
 
     /** The smaller apps of a category, folded into one arc so the ring stays legible. */
     data class Others(val category: AppCategory) : SunburstKey
@@ -111,7 +111,7 @@ object SunburstLayout {
             val shown = slice.apps.take(maxAppsPerCategory).filter { it.totalMs / total >= minAppFraction }
             shown.forEachIndexed { i, app ->
                 val s = app.totalMs / total
-                arcs += SunburstArc(SunburstKey.App(app.pkgId), OUTER, slice.category, inner, s, app.totalMs, app.name, i)
+                arcs += SunburstArc(SunburstKey.App(app.pkgId, slice.category), OUTER, slice.category, inner, s, app.totalMs, app.name, i)
                 inner += s
             }
             val rest = slice.apps.drop(shown.size)

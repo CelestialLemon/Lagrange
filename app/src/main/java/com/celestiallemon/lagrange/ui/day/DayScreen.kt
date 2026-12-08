@@ -121,26 +121,27 @@ internal fun dayTitle(date: LocalDate, today: LocalDate?): String = when {
  */
 @Composable
 fun DayScreen(
-    initialDate: LocalDate,
+    date: LocalDate,
+    onDate: (LocalDate) -> Unit,
     padding: PaddingValues,
     onBack: () -> Unit,
     onOpenApp: ((Long) -> Unit)?,
     vm: DayViewModel = viewModel(),
 ) {
-    var dateText by rememberSaveable { mutableStateOf(initialDate.toString()) }
-    val date = remember(dateText) { runCatching { LocalDate.parse(dateText) }.getOrDefault(initialDate) }
     LaunchedEffect(date) { vm.show(date) }
     val bounds by vm.bounds.collectAsStateWithLifecycle()
     val loaded by vm.state.collectAsStateWithLifecycle()
     val detail by vm.detail.collectAsStateWithLifecycle()
     // Until the view model has caught up with the chosen date, what it holds is another day's.
     val s = loaded?.takeIf { it.date == date }
-    val ui = rememberDayScreenState(dateText)
+    val ui = rememberDayScreenState(date.toString())
+    // Today opened from history is still being lived: say "so far", show the phone-free stretch running now.
+    val isToday = date == bounds?.today
     val breakdown = remember(s?.apps, s?.packages) { if (s == null) DayBreakdown.EMPTY else DayBreakdown.of(s.apps, s.packages) }
     var openKey by rememberSaveable { mutableStateOf<String?>(null) }
     fun go(d: LocalDate) {
         openKey = null
-        dateText = d.toString()
+        onDate(d)
     }
 
     LagrangeScreen(title = dayTitle(date, bounds?.today), contentPadding = padding, onBack = onBack) {
@@ -160,8 +161,10 @@ fun DayScreen(
                 breakdown,
                 dayStatusOf(s.rollup.dayStatus),
                 now = System.currentTimeMillis(),
-                live = false,
+                live = isToday,
                 actions = TodayActions(
+                    onEditBudget = null,
+                    onEditNote = null,
                     onOpenSession = {
                         openKey = it.session.episodeKey
                         vm.loadDetail(it.session.episodeKey)
@@ -210,17 +213,18 @@ private fun DayNavigator(date: LocalDate, bounds: DayBounds?, onDate: (LocalDate
         }
     }
     if (picking) {
-        val max = today ?: LocalDate.now()
+        val max = today ?: maxOf(LocalDate.now(), date)
         val state = rememberDatePickerState(
             initialSelectedDateMillis = date.utcMillis(),
-            yearRange = minOf(earliest?.year ?: max.year, date.year, max.year - 1)..max.year,
+            // The shown date can be past the device's "today" after a westward trip over New Year: keep it in range.
+            yearRange = minOf(earliest?.year ?: max.year, date.year, max.year - 1)..maxOf(max.year, date.year),
             selectableDates = object : SelectableDates {
                 override fun isSelectableDate(utcTimeMillis: Long): Boolean {
                     val d = utcTimeMillis.utcDate()
                     return !d.isAfter(max) && (earliest == null || !d.isBefore(earliest))
                 }
 
-                override fun isSelectableYear(year: Int): Boolean = year <= max.year
+                override fun isSelectableYear(year: Int): Boolean = year <= maxOf(max.year, date.year)
             },
         )
         DatePickerDialog(

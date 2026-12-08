@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,10 +73,10 @@ internal const val APPS_PREVIEW = 8
 
 /** What the day's usage section remembers: the list's category filter and whether it shows every app. */
 @Stable
-class DayUsageState internal constructor(filter: String?, expanded: Boolean) {
-    var filterName by mutableStateOf(filter)
+class DayUsageState internal constructor(filter: MutableState<String?>, expanded: MutableState<Boolean>) {
+    var filterName by filter
         private set
-    var appsExpanded by mutableStateOf(expanded)
+    var appsExpanded by expanded
 
     /** The arc picked in the sunburst; not saved, a highlight is a passing thing. */
     var selected by mutableStateOf<SunburstKey?>(null)
@@ -93,7 +94,8 @@ class DayUsageState internal constructor(filter: String?, expanded: Boolean) {
             is SunburstKey.Category -> filterName = key.category.name
             is SunburstKey.Others -> filterName = key.category.name
             null -> filterName = null
-            is SunburstKey.App -> Unit
+            // Keep the highlighted app visible in the list.
+            is SunburstKey.App -> if (filterName != null) filterName = key.category.name
         }
     }
 }
@@ -101,13 +103,9 @@ class DayUsageState internal constructor(filter: String?, expanded: Boolean) {
 /** Remembered per screen (and per day, through [key]), across rotation and process death. */
 @Composable
 fun rememberDayUsageState(key: Any? = Unit): DayUsageState {
-    var filter by rememberSaveable(key) { mutableStateOf<String?>(null) }
-    var expanded by rememberSaveable(key) { mutableStateOf(false) }
-    val state = remember(key) { DayUsageState(filter, expanded) }
-    // Mirror into the saveable slots so a restore picks up where the user left off.
-    LaunchedEffect(state.filterName) { filter = state.filterName }
-    LaunchedEffect(state.appsExpanded) { expanded = state.appsExpanded }
-    return state
+    val filter = rememberSaveable(key) { mutableStateOf<String?>(null) }
+    val expanded = rememberSaveable(key) { mutableStateOf(false) }
+    return remember(filter, expanded) { DayUsageState(filter, expanded) }
 }
 
 /**
@@ -149,8 +147,9 @@ fun LazyListScope.dayUsageItems(
     item("usage-apps-header") {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
             SectionHeader("Apps", supporting = "${list.size} used" + (filter?.let { " · ${it.label.lowercase()}" } ?: ""), topPadding = Spacing.l)
-            val options = listOf<AppCategory?>(null) + breakdown.categories.map { it.category }
-            if (options.size > 2) Choice(options, filter, state::setFilter, { it?.label ?: "All" }, forceChips = true)
+            // A filter whose apps have all moved category (or a lone category) keeps its chips, so "All" is always reachable.
+            val options = listOf<AppCategory?>(null) + (breakdown.categories.map { it.category } + listOfNotNull(filter)).distinct()
+            if (options.size > 2 || filter != null) Choice(options, filter, state::setFilter, { it?.label ?: "All" }, forceChips = true)
         }
     }
     val top = list.firstOrNull()?.totalMs?.coerceAtLeast(1) ?: 1
@@ -237,8 +236,9 @@ fun UsageSunburst(
     val surface = MaterialTheme.colorScheme.surfaceContainerLow
     val colors = DayBreakdown.COUNTED.associateWith { categoryColor(it) }
     val reduced = Lagrange.reducedMotion
-    val sweep = remember(b) { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(b) { if (!reduced) sweep.animateTo(1f, Motion.spatialSlow()) }
+    // Revealed once; live updates (Today's numbers move every minute) redraw in place.
+    val sweep = remember { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(Unit) { if (!reduced) sweep.animateTo(1f, Motion.spatialSlow()) }
     val currentArcs by rememberUpdatedState(arcs)
     val currentSelected by rememberUpdatedState(selected)
     val currentOnSelect by rememberUpdatedState(onSelect)

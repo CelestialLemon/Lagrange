@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -86,7 +87,7 @@ class TodayViewModel(app: Application) : AndroidViewModel(app) {
             .distinctUntilChanged()
             .mapLatest { runCatching { graph.derived.todayComparison() }.getOrNull() }
         graph.dayState(date, comparison, budgetFromPrefs = true)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val openDetail = MutableStateFlow<String?>(null)
 

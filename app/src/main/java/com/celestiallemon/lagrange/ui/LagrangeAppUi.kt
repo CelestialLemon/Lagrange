@@ -177,8 +177,8 @@ internal fun LagrangeShellContent(
     }
     fun setTrendsDay(next: LocalDate?) {
         val text = next?.toString()
-        // A day screen keeps the date it was stepped to; a new visit starts from the date asked for.
-        if (trendsDay != text) trendsSaveable.removeState("day")
+        // Stepping between days keeps the layer; leaving it, or a fresh visit, starts it from the top.
+        if (trendsDay == null || text == null) trendsSaveable.removeState("day")
         trendsDay = text
     }
     fun trendsHome() {

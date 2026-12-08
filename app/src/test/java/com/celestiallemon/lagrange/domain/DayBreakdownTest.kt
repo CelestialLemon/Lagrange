@@ -79,8 +79,8 @@ class DayBreakdownTest {
         val arcs = SunburstLayout.of(b)
         // Distracting is the first 75% of the circle, Signal the rest.
         assertEquals(SunburstKey.Category(AppCategory.DISTRACTING), SunburstLayout.hit(arcs, 0.10, SunburstLayout.INNER)?.key)
-        assertEquals(SunburstKey.App(3), SunburstLayout.hit(arcs, 0.90, SunburstLayout.OUTER)?.key)
-        assertEquals(SunburstKey.App(3), SunburstLayout.hit(arcs, -0.10, SunburstLayout.OUTER)?.key)
+        assertEquals(SunburstKey.App(3, AppCategory.NEUTRAL), SunburstLayout.hit(arcs, 0.90, SunburstLayout.OUTER)?.key)
+        assertEquals(SunburstKey.App(3, AppCategory.NEUTRAL), SunburstLayout.hit(arcs, -0.10, SunburstLayout.OUTER)?.key)
         assertNull(SunburstLayout.hit(arcs, 0.5, null))
         assertTrue(SunburstLayout.of(DayBreakdown.EMPTY).isEmpty())
     }

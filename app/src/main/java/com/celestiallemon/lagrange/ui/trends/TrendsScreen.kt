@@ -196,7 +196,11 @@ fun TrendsContent(model: TrendsUiModel, padding: PaddingValues, actions: TrendsA
         }
         item("coverage") {
             Row(Modifier.rise(3).padding(horizontal = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-                CoverageLegend(r.coveredDays, r.partialDays, r.noDataDays, r.inProgressDays, barColor(r.metric), Modifier.weight(1f))
+                CoverageLegend(
+                    r.coveredDays, r.partialDays, r.noDataDays, r.inProgressDays,
+                    if (r.metric == TrendMetric.ACTIVE_USAGE) categoryColor(AppCategory.NEUTRAL) else barColor(r.metric),
+                    Modifier.weight(1f),
+                )
                 InfoButton(
                     Info(
                         "Covered, partial and missing days",

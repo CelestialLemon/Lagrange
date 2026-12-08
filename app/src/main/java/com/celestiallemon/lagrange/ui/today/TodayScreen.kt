@@ -31,7 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,11 +84,13 @@ import com.celestiallemon.lagrange.ui.day.DayUsageState
 import com.celestiallemon.lagrange.ui.day.dayUsageItems
 import com.celestiallemon.lagrange.ui.day.rememberDayUsageState
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 /** What Today (or a past day) can do; the screen itself holds no business logic. */
 class TodayActions(
-    val onEditBudget: () -> Unit = {},
-    val onEditNote: () -> Unit = {},
+    /** Null where the day can't be edited (history). */
+    val onEditBudget: (() -> Unit)? = {},
+    val onEditNote: (() -> Unit)? = {},
     val onOpenSession: (EpisodeUi) -> Unit = {},
     val onOpenSettings: () -> Unit = {},
     /** Opens one app's history; null hides the affordance. */
@@ -99,23 +101,24 @@ class TodayActions(
 
 /** The parts of a day screen that live in Compose state rather than the view model. */
 @Stable
-class DayScreenState internal constructor(val usage: DayUsageState) {
-    var sessionsOpen by mutableStateOf(false)
-    var detailsOpen by mutableStateOf(false)
-    internal var filter by mutableStateOf(TimelineFilter.ALL)
+class DayScreenState internal constructor(
+    val usage: DayUsageState,
+    sessions: MutableState<Boolean>,
+    details: MutableState<Boolean>,
+    filter: MutableState<TimelineFilter>,
+) {
+    var sessionsOpen by sessions
+    var detailsOpen by details
+    internal var filter by filter
 }
 
 @Composable
 fun rememberDayScreenState(key: Any? = Unit): DayScreenState {
     val usage = rememberDayUsageState(key)
-    var sessions by rememberSaveable(key) { mutableStateOf(false) }
-    var details by rememberSaveable(key) { mutableStateOf(false) }
-    var filter by rememberSaveable(key) { mutableStateOf(TimelineFilter.ALL) }
-    val state = remember(key, usage) { DayScreenState(usage).also { it.sessionsOpen = sessions; it.detailsOpen = details; it.filter = filter } }
-    LaunchedEffect(state.sessionsOpen) { sessions = state.sessionsOpen }
-    LaunchedEffect(state.detailsOpen) { details = state.detailsOpen }
-    LaunchedEffect(state.filter) { filter = state.filter }
-    return state
+    val sessions = rememberSaveable(key) { mutableStateOf(false) }
+    val details = rememberSaveable(key) { mutableStateOf(false) }
+    val filter = rememberSaveable(key) { mutableStateOf(TimelineFilter.ALL) }
+    return remember(usage, sessions, details, filter) { DayScreenState(usage, sessions, details, filter) }
 }
 
 @Composable
@@ -198,7 +201,7 @@ fun TodayContent(
 ) {
     val s = state
     val dayStatus = dayStatusOf(s?.rollup?.dayStatus)
-    val ui = rememberDayScreenState(s?.date)
+    val ui = rememberDayScreenState()
     val breakdown = remember(s?.apps, s?.packages) { if (s == null) DayBreakdown.EMPTY else DayBreakdown.of(s.apps, s.packages) }
 
     LagrangeScreen(title = "Today", contentPadding = padding) {
@@ -343,7 +346,7 @@ private fun TodayHero(s: TodayState, breakdown: DayBreakdown, status: DayStatus?
             fraction = used.toFloat() / budget,
             color = arc,
             modifier = Modifier
-                .then(if (live) Modifier.clickable(onClickLabel = "Edit budget", onClick = actions.onEditBudget) else Modifier)
+                .then(actions.onEditBudget?.let { Modifier.clickable(onClickLabel = "Edit budget", onClick = it) } ?: Modifier)
                 .semantics { contentDescription = "${formatDurationShort(used)} of ${formatDurationShort(budget)} distracting budget used" },
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -377,7 +380,7 @@ private fun TodayHero(s: TodayState, breakdown: DayBreakdown, status: DayStatus?
                     height = 8.dp,
                 )
                 Text(
-                    "${(used.coerceAtMost(total) * 100 / total)}% of ${formatDurationShort(total)} screen time",
+                    "${(used.coerceAtMost(total) * 100.0 / total).roundToInt()}% of ${formatDurationShort(total)} screen time",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -386,10 +389,11 @@ private fun TodayHero(s: TodayState, breakdown: DayBreakdown, status: DayStatus?
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             if (status != null && status != DayStatus.NORMAL) Tag(status.chip, tone = status.tone, modifier = Modifier.align(Alignment.CenterVertically))
             val note = s.note?.noteText
-            if (live || note != null) {
+            val editNote = actions.onEditNote
+            if (editNote != null || note != null) {
                 AssistChip(
-                    onClick = actions.onEditNote,
-                    enabled = live,
+                    onClick = { editNote?.invoke() },
+                    enabled = editNote != null,
                     label = { Text(note ?: "Add a note", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp)) },
                     leadingIcon = { Icon(Icons.Outlined.EditNote, null, Modifier.size(AssistChipDefaults.IconSize)) },
                 )
