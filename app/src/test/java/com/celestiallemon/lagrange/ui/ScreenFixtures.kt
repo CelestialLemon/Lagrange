@@ -91,14 +91,14 @@ object ScreenFixtures {
 
     fun rollup(status: DayStatus = DayStatus.GOOD_DAY, distracting: Long = 41 * MIN) = DailyRollupEntity(
         logicalDate = date.toString(), algorithmVersion = 1, coverageStatus = "FULL", notifCoverageRatio = 1.0, frictionCoverageRatio = 1.0,
-        totalScreenMs = 132 * MIN, activeUsageMs = 118 * MIN, distractingMs = distracting, neutralMs = 52 * MIN, utilityMs = 9 * MIN,
+        totalScreenMs = 132 * MIN, activeUsageMs = 102 * MIN, distractingMs = distracting, neutralMs = 52 * MIN, utilityMs = 9 * MIN,
         excludedMs = 16 * MIN, selfAppMs = 2 * MIN, episodeCount = 23, physicalPickupCount = 41, glanceCount = 18, microCheckCount = 9,
         rabbitHoleCount = 1, blockedAttemptCount = 3, notificationCount = 64, longestFocusGapMs = 142 * MIN, overnightGapMs = 452 * MIN,
         firstPickupMs = at(7, 2), lastActivityMs = at(16, 40), budgetTargetMs = 90 * MIN, baselineMedianMs = 160 * MIN,
         dayStatus = status.name, spikeSummaryJson = null,
     )
 
-    fun apps() = listOf(1L to 24, 4L to 21, 5L to 17, 3L to 12, 2L to 8, 8L to 16, 6L to 9, 7L to 6)
+    fun apps() = listOf(1L to 21, 4L to 26, 5L to 20, 3L to 12, 2L to 8, 8L to 16, 6L to 9, 7L to 6)
         .sortedByDescending { it.second }
         .map { (p, m) -> DailyAppRollupEntity(date.toString(), p, m * MIN, (m / 3).coerceAtLeast(1), 0, 1, 0) }
 

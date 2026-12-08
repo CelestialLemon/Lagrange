@@ -28,6 +28,11 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
+import com.celestiallemon.lagrange.ui.day.appListItems
+import com.celestiallemon.lagrange.ui.day.UsageHero
+import com.celestiallemon.lagrange.ui.components.SectionHeader
+import com.celestiallemon.lagrange.ui.components.Dot
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,7 +67,6 @@ import com.celestiallemon.lagrange.ui.components.Banner
 import com.celestiallemon.lagrange.ui.components.CountUpText
 import com.celestiallemon.lagrange.ui.components.EmptyState
 import com.celestiallemon.lagrange.ui.components.LagrangeScreen
-import com.celestiallemon.lagrange.ui.components.OrbitGauge
 import com.celestiallemon.lagrange.ui.components.Panel
 import com.celestiallemon.lagrange.ui.components.Segment
 import com.celestiallemon.lagrange.ui.components.SplitMeter
@@ -81,7 +85,6 @@ import com.celestiallemon.lagrange.ui.theme.Tone
 import com.celestiallemon.lagrange.ui.theme.rise
 import com.celestiallemon.lagrange.domain.DayBreakdown
 import com.celestiallemon.lagrange.ui.day.DayUsageState
-import com.celestiallemon.lagrange.ui.day.dayUsageItems
 import com.celestiallemon.lagrange.ui.day.rememberDayUsageState
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -204,7 +207,16 @@ fun TodayContent(
     val ui = rememberDayScreenState()
     val breakdown = remember(s?.apps, s?.packages) { if (s == null) DayBreakdown.EMPTY else DayBreakdown.of(s.apps, s.packages) }
 
-    LagrangeScreen(title = "Today", contentPadding = padding) {
+    val openDay = actions.onOpenDay
+    LagrangeScreen(
+        title = "Today",
+        contentPadding = padding,
+        actions = {
+            if (openDay != null && s != null) {
+                IconButton(onClick = { openDay(s.date.minusDays(1)) }) { Icon(Icons.Outlined.History, contentDescription = "Earlier days") }
+            }
+        },
+    ) {
         // One banner at most, the most important first.
         val banner = todayBanner(progress, health, stats, dayStatus, now)
         if (banner != null) item("banner") { TodayBannerView(banner, actions.onOpenSettings, Modifier.rise(0)) }
@@ -226,8 +238,9 @@ fun TodayContent(
 }
 
 /**
- * Everything one day shows, today or any earlier day: the budget orbit, the day's numbers, where the time went
- * (sunburst and every app), the sessions (folded away) and the rest of the day's details.
+ * Everything one day shows, today or any earlier day, in the order you'd ask about it: where did the time go (the
+ * sunburst, then every app), how does that sit with the budget, what was the day's rhythm, and, folded away, the
+ * sessions and the rest of the details.
  */
 internal fun LazyListScope.dayBody(
     s: TodayState,
@@ -238,15 +251,13 @@ internal fun LazyListScope.dayBody(
     actions: TodayActions,
     ui: DayScreenState,
 ) {
-    item("hero") { TodayHero(s, breakdown, dayStatus, live, actions, Modifier.rise(1)) }
-    item("glance") { GlanceStrip(s, dayStatus, now, live, Modifier.rise(2)) }
-    dayUsageItems(
-        breakdown,
-        ui.usage,
-        actions.onOpenApp,
-        modifier = Modifier.rise(3),
-        emptyText = if (live) "No app time yet today." else "No app time this day.",
-    )
+    item("header") { DayHeader(s, dayStatus, live, actions, Modifier.rise(1)) }
+    item("hero") {
+        UsageHero(breakdown, ui.usage, Modifier.rise(1).padding(vertical = Spacing.s)) { HeroCenter(s, breakdown, dayStatus, live) }
+    }
+    if (s.budgetMs > 0) item("budget") { BudgetBar(s, live, actions.onEditBudget, Modifier.rise(2)) }
+    appListItems(breakdown, ui.usage, actions.onOpenApp, emptyText = if (live) "No app time yet today." else "No app time this day.")
+    item("rhythm") { RhythmStrip(s, now, live, Modifier.padding(top = Spacing.l)) }
     sessionItems(
         episodes = s.episodes,
         packages = s.packages,
@@ -310,7 +321,7 @@ private fun TodayBannerView(b: Pair<TodayBanner, RecomputeProgress>, onOpenSetti
     }
 }
 
-// -- Hero -------------------------------------------------------------------------------------------------------------
+// -- Header and hero -------------------------------------------------------------------------------------------------
 
 internal fun headline(s: TodayState, status: DayStatus?, live: Boolean = true): String = when {
     status == DayStatus.SPIKE -> "A heavier day than usual"
@@ -321,114 +332,116 @@ internal fun headline(s: TodayState, status: DayStatus?, live: Boolean = true): 
     else -> if (live) "Your day so far" else "Your day"
 }
 
-/**
- * The answer to "how am I doing?": distracting time against the budget, drawn as an orbit, set against the whole
- * day's screen time. Tapping the gauge edits the budget (today only); the note lives right under it.
- */
+/** One line of verdict, the date (today only; a past day's date is in its navigator), the status and the day's note. */
 @Composable
-private fun TodayHero(s: TodayState, breakdown: DayBreakdown, status: DayStatus?, live: Boolean, actions: TodayActions, modifier: Modifier) {
-    val used = s.rollup?.distractingMs ?: 0L
-    val budget = s.budgetMs.coerceAtLeast(1)
-    val over = used > budget
-    val colors = Lagrange.colors
-    val arc = if (over) colors.critical.accent else colors.category.distracting
-    val lowerBound = status == DayStatus.UNCERTAIN_COVERAGE
-    val total = s.rollup?.activeUsageMs ?: breakdown.totalMs
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(top = Spacing.s, bottom = Spacing.l),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Spacing.m),
-    ) {
+private fun DayHeader(s: TodayState, status: DayStatus?, live: Boolean, actions: TodayActions, modifier: Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         if (live) Text(formatDay(s.date), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OrbitGauge(
-            fraction = used.toFloat() / budget,
-            color = arc,
-            modifier = Modifier
-                .then(actions.onEditBudget?.let { Modifier.clickable(onClickLabel = "Edit budget", onClick = it) } ?: Modifier)
-                .semantics { contentDescription = "${formatDurationShort(used)} of ${formatDurationShort(budget)} distracting budget used" },
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (lowerBound) Text("≥", style = NumberStyles.stat, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    CountUpText(used, ::formatDurationShort, NumberStyles.hero.copy(fontSize = NumberStyles.hero.fontSize * 0.66f))
+        Text(headline(s, status, live), style = MaterialTheme.typography.titleLarge)
+        val note = s.note?.noteText
+        val editNote = actions.onEditNote
+        val tagged = status != null && status != DayStatus.NORMAL
+        if (tagged || editNote != null || note != null) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                if (tagged) Tag(status!!.chip, tone = status.tone, modifier = Modifier.align(Alignment.CenterVertically))
+                if (editNote != null || note != null) {
+                    AssistChip(
+                        onClick = { editNote?.invoke() },
+                        enabled = editNote != null,
+                        label = { Text(note ?: "Add a note", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp)) },
+                        leadingIcon = { Icon(Icons.Outlined.EditNote, null, Modifier.size(AssistChipDefaults.IconSize)) },
+                    )
                 }
-                Text("distracting", style = MaterialTheme.typography.labelLarge, color = categoryColor(AppCategory.DISTRACTING))
-                Text("of ${formatDurationShort(budget)}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Text(headline(s, status, live), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-        Text(
-            when {
-                over -> "${formatDurationShort(used - budget)} over your distracting budget"
-                live -> "${formatDurationShort(budget - used)} left in your distracting budget"
-                else -> "${formatDurationShort(budget - used)} under your distracting budget"
-            },
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (over) colors.critical.accent else MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        if (total > 0) {
-            // Distracting time against everything the phone was used for, the comparison Digital Wellbeing never makes.
-            Column(Modifier.fillMaxWidth(0.8f), verticalArrangement = Arrangement.spacedBy(Spacing.xs), horizontalAlignment = Alignment.CenterHorizontally) {
-                SplitMeter(
-                    listOf(
-                        Segment(used.coerceAtMost(total).toFloat(), categoryColor(AppCategory.DISTRACTING)),
-                        Segment((total - used).coerceAtLeast(0).toFloat(), MaterialTheme.colorScheme.surfaceContainerHighest),
-                    ),
-                    height = 8.dp,
-                )
-                Text(
-                    "${(used.coerceAtMost(total) * 100.0 / total).roundToInt()}% of ${formatDurationShort(total)} screen time",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            if (status != null && status != DayStatus.NORMAL) Tag(status.chip, tone = status.tone, modifier = Modifier.align(Alignment.CenterVertically))
-            val note = s.note?.noteText
-            val editNote = actions.onEditNote
-            if (editNote != null || note != null) {
-                AssistChip(
-                    onClick = { editNote?.invoke() },
-                    enabled = editNote != null,
-                    label = { Text(note ?: "Add a note", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp)) },
-                    leadingIcon = { Icon(Icons.Outlined.EditNote, null, Modifier.size(AssistChipDefaults.IconSize)) },
-                )
-            }
-            val openDay = actions.onOpenDay
-            if (live && openDay != null) {
-                AssistChip(
-                    onClick = { openDay(s.date.minusDays(1)) },
-                    label = { Text("Earlier days") },
-                    leadingIcon = { Icon(Icons.Outlined.History, null, Modifier.size(AssistChipDefaults.IconSize)) },
-                )
             }
         }
     }
 }
 
-// -- Glance strip -----------------------------------------------------------------------------------------------------
-
+/** The middle of the ring: the day's screen time, and how it sits against the usual for this day of the week. */
 @Composable
-private fun GlanceStrip(s: TodayState, status: DayStatus?, now: Long, live: Boolean, modifier: Modifier) {
-    val r = s.rollup ?: return
+private fun HeroCenter(s: TodayState, b: DayBreakdown, status: DayStatus?, live: Boolean) {
+    val lowerBound = status == DayStatus.UNCERTAIN_COVERAGE
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (lowerBound) Text("≥", style = NumberStyles.stat, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        CountUpText(b.totalMs, ::formatDurationShort, NumberStyles.hero.copy(fontSize = NumberStyles.hero.fontSize * 0.7f))
+    }
+    Text("screen time", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val (caption, tone) = usualCaption(s, b.totalMs, status, live)
+    if (caption != null) {
+        Text(
+            caption,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (tone == Tone.Neutral) MaterialTheme.colorScheme.onSurfaceVariant else Lagrange.colors.tone(tone).accent,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = Spacing.xxs),
+        )
+    }
+}
+
+/** "usually 2h 40m", tinted when the day runs well over or under; or how far the baseline has to go. */
+internal fun usualCaption(s: TodayState, totalMs: Long, status: DayStatus?, live: Boolean): Pair<String?, Tone> {
     val cmp = s.comparison
-    val median = cmp?.slice?.medianMs?.takeIf { status != DayStatus.UNCERTAIN_COVERAGE }
-        ?: r.baselineMedianMs?.takeIf { !live && status != DayStatus.UNCERTAIN_COVERAGE }
-    val activeCaption = when {
-        median != null -> "usually ${formatDurationShort(median)}"
-        cmp != null && cmp.coveredDays < cmp.coveredDaysNeeded -> "baseline ${cmp.coveredDays}/${cmp.coveredDaysNeeded} days"
-        else -> null
+    val median = (cmp?.slice?.medianMs ?: s.rollup?.baselineMedianMs?.takeIf { !live })
+        ?.takeIf { status != DayStatus.UNCERTAIN_COVERAGE }
+    return when {
+        median != null -> "usually ${formatDurationShort(median)}" to when {
+            totalMs > median * 1.2 -> Tone.Ember
+            totalMs < median * 0.8 -> Tone.Good
+            else -> Tone.Neutral
+        }
+        cmp != null && cmp.coveredDays < cmp.coveredDaysNeeded -> "baseline ${cmp.coveredDays}/${cmp.coveredDaysNeeded} days" to Tone.Neutral
+        else -> null to Tone.Neutral
     }
-    val activeTone = when {
-        median == null -> Tone.Neutral
-        r.activeUsageMs > median * 1.2 -> Tone.Ember
-        r.activeUsageMs < median * 0.8 -> Tone.Good
-        else -> Tone.Neutral
+}
+
+/**
+ * Distracting time against the daily budget, as one bar. Today it's the thing you can change, so tapping edits it;
+ * a past day shows the budget that applied then.
+ */
+@Composable
+private fun BudgetBar(s: TodayState, live: Boolean, onEdit: (() -> Unit)?, modifier: Modifier) {
+    val used = s.rollup?.distractingMs ?: 0L
+    val budget = s.budgetMs
+    val over = used > budget
+    val colors = Lagrange.colors
+    val accent = if (over) colors.critical.accent else colors.category.distracting
+    Panel(
+        modifier.semantics(mergeDescendants = true) {},
+        onClick = onEdit,
+        onClickLabel = "Edit budget",
+        spacing = Spacing.s,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Dot(categoryColor(AppCategory.DISTRACTING), size = 8.dp)
+            Spacer(Modifier.width(Spacing.s))
+            Text("Distracting budget", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            Text("${formatDurationShort(used)} of ${formatDurationShort(budget)}", style = NumberStyles.inline)
+        }
+        SplitMeter(
+            listOf(
+                Segment(used.coerceAtMost(budget).toFloat(), accent),
+                Segment((budget - used).coerceAtLeast(0).toFloat(), MaterialTheme.colorScheme.surfaceContainerHighest),
+            ),
+            height = 8.dp,
+        )
+        Text(
+            when {
+                over -> "${formatDurationShort(used - budget)} over"
+                live -> "${formatDurationShort(budget - used)} left"
+                else -> "${formatDurationShort(budget - used)} under"
+            } + if (onEdit != null) " · tap to change" else "",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (over) colors.critical.accent else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
+}
+
+// -- Rhythm -----------------------------------------------------------------------------------------------------------
+
+/** How the day was lived, beyond the totals: how often the phone came out, and the longest stretch without it. */
+@Composable
+private fun RhythmStrip(s: TodayState, now: Long, live: Boolean, modifier: Modifier) {
+    val r = s.rollup ?: return
     val unlocked = s.episodes.filter { !it.session.isGlanceOnly }
     val inProgress = unlocked.lastOrNull()?.takeIf { it.isInProgress }
     val lastEnded = unlocked.lastOrNull { !it.isInProgress }
@@ -440,16 +453,19 @@ private fun GlanceStrip(s: TodayState, status: DayStatus?, now: Long, live: Bool
         lastEnded != null -> now - lastEnded.session.endMs
         else -> null
     }
-    Panel(modifier, spacing = Spacing.s) {
-        StatStrip {
-            Stat("Screen time", formatDurationShort(r.activeUsageMs), Modifier.weight(1f), caption = activeCaption, captionTone = activeTone)
-            Stat("Pickups", r.physicalPickupCount.toString(), Modifier.weight(1f), caption = "${r.episodeCount} sessions")
-            Stat(
-                "Phone-free",
-                if (r.longestFocusGapMs > 0) formatDurationShort(r.longestFocusGapMs) else "–",
-                Modifier.weight(1f),
-                caption = current?.let { (if (inProgress != null) "before this: " else "now: ") + formatDurationShort(it) } ?: "longest",
-            )
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        SectionHeader("Rhythm", topPadding = 0.dp)
+        Panel(spacing = Spacing.s) {
+            StatStrip {
+                Stat("Pickups", r.physicalPickupCount.toString(), Modifier.weight(1f), caption = "${r.episodeCount} sessions")
+                Stat(
+                    "Phone-free",
+                    if (r.longestFocusGapMs > 0) formatDurationShort(r.longestFocusGapMs) else "–",
+                    Modifier.weight(1f),
+                    caption = current?.let { (if (inProgress != null) "before this: " else "now: ") + formatDurationShort(it) } ?: "longest",
+                )
+                Stat("Notifications", r.notificationCount.toString(), Modifier.weight(1f), caption = r.firstPickupMs?.let { "first pickup ${formatClock(it)}" })
+            }
         }
     }
 }
@@ -469,7 +485,7 @@ private fun DayDetails(s: TodayState, expanded: Boolean, onToggle: () -> Unit, m
             Column(Modifier.weight(1f)) {
                 Text("Day details", style = MaterialTheme.typography.titleMedium)
                 if (!expanded) {
-                    Text("Glances, quick checks, notifications, screen time…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Glances, quick checks, screen-on time…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Icon(Icons.Outlined.ExpandMore, contentDescription = null, modifier = Modifier.rotate(chevron))
@@ -480,8 +496,6 @@ private fun DayDetails(s: TodayState, expanded: Boolean, onToggle: () -> Unit, m
                 "Glances" to r.glanceCount.toString(),
                 "Quick checks" to r.microCheckCount.toString(),
                 "Rabbit holes" to r.rabbitHoleCount.toString(),
-                "Notifications" to r.notificationCount.toString(),
-                "First pickup" to (r.firstPickupMs?.let { formatClock(it) } ?: "–"),
                 "Last active" to (r.lastActivityMs?.let { formatClock(it) } ?: "–"),
                 "Overnight" to (r.overnightGapMs?.let { formatDurationShort(it) } ?: "–"),
             )

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -50,10 +51,10 @@ class DayHistoryUiTest {
                 )
             }
         }
-        compose.onNodeWithText("Earlier days").performClick()
+        compose.onNodeWithContentDescription("Earlier days").performClick()
         assertEquals(f.date.minusDays(1), openedDay)
 
-        scrollTo("Where your time went")
+        scrollTo("Apps")
         // Every app that counts toward screen time, but not excluded ones.
         for (name in listOf("Instagram", "YouTube", "Reddit", "WhatsApp", "Chrome", "Maps", "Gmail")) {
             scrollTo(name)
