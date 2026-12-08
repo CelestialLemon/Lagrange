@@ -59,7 +59,7 @@ class NavigationAndFeedbackUiTest {
                 LagrangeShellContent(
                     attention = attention,
                     todayContent = { _, _ -> Text("Today body") },
-                    trendsContent = { _, _, _, _ -> Text("Trends body") },
+                    trendsContent = { _, _, _ -> Text("Trends body") },
                     settingsContent = { _, _, _, _ -> Text("Settings body") },
                 )
             }
@@ -104,10 +104,10 @@ class NavigationAndFeedbackUiTest {
                                 progress = RecomputeProgress(),
                                 now = f.now,
                                 padding = padding,
-                                actions = TodayActions(onOpenSettings = onOpenPermissions),
+                                actions = TodayActions(onOpenSettings = onOpenPermissions.onOpenSettings),
                             )
                         },
-                        trendsContent = { _, _, _, _ -> Text("Trends body") },
+                        trendsContent = { _, _, _ -> Text("Trends body") },
                         settingsContent = { padding, inspecting, onInspectingChange, scrollToTopToken ->
                             SettingsHost(
                                 inspecting = inspecting,

@@ -309,6 +309,8 @@ class TrendsRepository(
                         else -> DayQuality.of(coverage, status, inProgress = false)
                     },
                     distractingMs = row.distractingMs,
+                    neutralMs = row.neutralMs,
+                    utilityMs = row.utilityMs,
                     activeMs = row.activeUsageMs,
                     screenMs = row.totalScreenMs,
                     episodes = row.episodeCount,

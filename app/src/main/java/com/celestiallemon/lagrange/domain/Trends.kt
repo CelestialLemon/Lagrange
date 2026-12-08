@@ -96,6 +96,8 @@ data class DailyMetrics(
     val date: LocalDate,
     val quality: DayQuality,
     val distractingMs: Long = 0,
+    val neutralMs: Long = 0,
+    val utilityMs: Long = 0,
     val activeMs: Long = 0,
     val screenMs: Long = 0,
     val episodes: Int = 0,
@@ -161,7 +163,7 @@ enum class MetricUnit { DURATION, COUNT }
  */
 enum class TrendMetric(val label: String, val unit: MetricUnit) {
     DISTRACTING("Distracting", MetricUnit.DURATION),
-    ACTIVE_USAGE("Active", MetricUnit.DURATION),
+    ACTIVE_USAGE("Screen time", MetricUnit.DURATION),
     TOTAL_SCREEN("Screen on", MetricUnit.DURATION),
     EPISODES("Episodes", MetricUnit.COUNT),
     PHYSICAL_PICKUPS("Pickups", MetricUnit.COUNT),

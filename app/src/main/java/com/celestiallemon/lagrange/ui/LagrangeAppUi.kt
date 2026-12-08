@@ -61,7 +61,9 @@ import com.celestiallemon.lagrange.ui.theme.LagrangeTheme
 import com.celestiallemon.lagrange.ui.theme.Spacing
 import com.celestiallemon.lagrange.ui.theme.Transitions
 import com.celestiallemon.lagrange.ui.today.TodayScreen
+import com.celestiallemon.lagrange.ui.trends.TrendsNav
 import com.celestiallemon.lagrange.ui.trends.TrendsTab
+import java.time.LocalDate
 
 /**
  * The three places you go: Today ("how am I doing?"), Trends ("am I improving?"),
@@ -114,6 +116,13 @@ fun LagrangeRoot(main: MainViewModel = viewModel()) {
     }
 }
 
+/** Where Today can send you: Settings (permissions), one app's history, or an earlier day. */
+class TodayNav(
+    val onOpenSettings: () -> Unit = {},
+    val onOpenApp: (Long) -> Unit = {},
+    val onOpenDay: (LocalDate) -> Unit = {},
+)
+
 private enum class RootStage { Failed, Loading, Onboarding, App }
 
 @Composable
@@ -127,8 +136,8 @@ fun LagrangeShell(main: MainViewModel) {
         attention = attention,
         destination = destination,
         onConsumeDestination = main::consumeDestination,
-        todayContent = { padding, onOpenPermissions -> TodayScreen(main, padding, onOpenSettings = onOpenPermissions) },
-        trendsContent = { padding, deepDive, onDeepDive, saveable -> TrendsTab(padding, deepDive, onDeepDive = onDeepDive, saveable = saveable) },
+        todayContent = { padding, nav -> TodayScreen(main, padding, onOpenSettings = nav.onOpenSettings, onOpenApp = nav.onOpenApp, onOpenDay = nav.onOpenDay) },
+        trendsContent = { padding, nav, saveable -> TrendsTab(padding, nav, saveable = saveable) },
         settingsContent = { padding, inspecting, onInspectingChange, scrollToTopToken ->
             SettingsScreen(
                 main = main,
@@ -146,13 +155,15 @@ internal fun LagrangeShellContent(
     attention: Boolean,
     destination: Destination? = null,
     onConsumeDestination: () -> Unit = {},
-    todayContent: @Composable (PaddingValues, onOpenPermissions: () -> Unit) -> Unit,
-    trendsContent: @Composable (PaddingValues, deepDive: Long?, onDeepDive: (Long?) -> Unit, saveable: SaveableStateHolder) -> Unit,
+    todayContent: @Composable (PaddingValues, TodayNav) -> Unit,
+    trendsContent: @Composable (PaddingValues, TrendsNav, saveable: SaveableStateHolder) -> Unit,
     settingsContent: @Composable (PaddingValues, inspecting: Boolean, onInspectingChange: (Boolean) -> Unit, scrollToTopToken: Int) -> Unit,
 ) {
     var tab by rememberSaveable { mutableStateOf(Tab.Today) }
     // The app open in the Trends deep dive, if any. It lives here so re-selecting Trends can return to the list.
     var deepDive by rememberSaveable { mutableStateOf<Long?>(null) }
+    // The day open in Trends' history, if any (ISO date). An app opened from it sits on top of it.
+    var trendsDay by rememberSaveable { mutableStateOf<String?>(null) }
     var inspecting by rememberSaveable { mutableStateOf(false) }
     // Incremented only for permission shortcuts and Settings deep links so ordinary tab switches keep scroll state.
     var settingsScrollResetToken by rememberSaveable { mutableIntStateOf(0) }
@@ -163,6 +174,16 @@ internal fun LagrangeShellContent(
         val previous = deepDive
         if (previous != null && previous != next) trendsSaveable.removeState("app-$previous")
         deepDive = next
+    }
+    fun setTrendsDay(next: LocalDate?) {
+        val text = next?.toString()
+        // Stepping between days keeps the layer; leaving it, or a fresh visit, starts it from the top.
+        if (trendsDay == null || text == null) trendsSaveable.removeState("day")
+        trendsDay = text
+    }
+    fun trendsHome() {
+        setDeepDive(null)
+        setTrendsDay(null)
     }
     fun openSettingsAtTop() {
         tab = Tab.Settings
@@ -179,7 +200,7 @@ internal fun LagrangeShellContent(
             Destination.TODAY -> tab = Tab.Today
             Destination.TRENDS -> {
                 tab = Tab.Trends
-                setDeepDive(null)
+                trendsHome()
             }
             Destination.SETTINGS -> openSettingsAtTop()
         }
@@ -201,7 +222,7 @@ internal fun LagrangeShellContent(
                             Modifier
                         },
                         onClick = {
-                            if (t == Tab.Trends && tab == Tab.Trends) setDeepDive(null)
+                            if (t == Tab.Trends && tab == Tab.Trends) trendsHome()
                             if (t == Tab.Settings && tab == Tab.Settings) inspecting = false
                             tab = t
                         },
@@ -229,8 +250,32 @@ internal fun LagrangeShellContent(
         AnimatedContent(tab, transitionSpec = { Transitions.fadeThrough() }, label = "tab") { current ->
             tabStates.SaveableStateProvider(current.name) {
                 when (current) {
-                    Tab.Today -> todayContent(padding, ::openSettingsAtTop)
-                    Tab.Trends -> trendsContent(padding, deepDive, ::setDeepDive, trendsSaveable)
+                    Tab.Today -> todayContent(
+                        padding,
+                        TodayNav(
+                            onOpenSettings = ::openSettingsAtTop,
+                            onOpenApp = { id ->
+                                setTrendsDay(null)
+                                setDeepDive(id)
+                                tab = Tab.Trends
+                            },
+                            onOpenDay = { d ->
+                                setDeepDive(null)
+                                setTrendsDay(d)
+                                tab = Tab.Trends
+                            },
+                        ),
+                    )
+                    Tab.Trends -> trendsContent(
+                        padding,
+                        TrendsNav(
+                            day = trendsDay?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+                            app = deepDive,
+                            onDay = ::setTrendsDay,
+                            onApp = ::setDeepDive,
+                        ),
+                        trendsSaveable,
+                    )
                     Tab.Settings -> settingsContent(padding, inspecting, { inspecting = it }, settingsScrollResetToken)
                 }
             }

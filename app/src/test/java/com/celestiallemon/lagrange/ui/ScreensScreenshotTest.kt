@@ -37,6 +37,18 @@ class ScreensScreenshotTest {
         com.celestiallemon.lagrange.ui.trends.TrendsContent(f.trends(), PaddingValues(), com.celestiallemon.lagrange.ui.trends.TrendsActions())
     }
 
+    @Test fun trendsScreenTimeLight() = compose.snapshot("trends-screen-time-light") {
+        com.celestiallemon.lagrange.ui.trends.TrendsContent(
+            f.trends(com.celestiallemon.lagrange.domain.TrendMetric.ACTIVE_USAGE), PaddingValues(), com.celestiallemon.lagrange.ui.trends.TrendsActions(),
+        )
+    }
+
+    @Test fun trendsScreenTimeDark() = compose.snapshot("trends-screen-time-dark", dark = true) {
+        com.celestiallemon.lagrange.ui.trends.TrendsContent(
+            f.trends(com.celestiallemon.lagrange.domain.TrendMetric.ACTIVE_USAGE), PaddingValues(), com.celestiallemon.lagrange.ui.trends.TrendsActions(),
+        )
+    }
+
     @Test fun todayDark() = compose.snapshot("today-dark", dark = true) {
         TodayContent(f.today(status = DayStatus.SPIKE, distracting = 112 * 60_000L), f.stats, f.health, RecomputeProgress(), f.now, PaddingValues())
     }
