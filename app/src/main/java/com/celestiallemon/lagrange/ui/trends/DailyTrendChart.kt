@@ -1,9 +1,9 @@
 package com.celestiallemon.lagrange.ui.trends
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -171,16 +171,18 @@ private fun SelectedDayReadout(
                 )
             }
         }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) {
-                TextButton(enabled = point.sample.quality != DayQuality.NO_DATA, onClick = onOpenDay) {
-                    Text("See this day")
-                }
-            }
-            IconButton(onClick = onDetails) {
-                Icon(Icons.Outlined.Info, "Day details")
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(enabled = point.sample.quality != DayQuality.NO_DATA, onClick = onOpenDay) {
+                Text("See this day")
             }
             Row {
+                IconButton(onClick = onDetails) {
+                    Icon(Icons.Outlined.Info, "Day details")
+                }
                 IconButton(enabled = previousDay != null, onClick = { previousDay?.let(onSelect) }) {
                     Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "Previous day")
                 }

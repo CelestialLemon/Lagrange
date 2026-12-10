@@ -3,18 +3,21 @@ package com.celestiallemon.lagrange.ui
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
@@ -31,8 +34,10 @@ import com.celestiallemon.lagrange.data.db.AppCategory
 import com.celestiallemon.lagrange.domain.DateRange
 import com.celestiallemon.lagrange.domain.DayQuality
 import com.celestiallemon.lagrange.domain.TrendMetric
+import com.celestiallemon.lagrange.ui.components.Panel
 import com.celestiallemon.lagrange.ui.components.categoryColor
 import com.celestiallemon.lagrange.ui.theme.LagrangeTheme
+import com.celestiallemon.lagrange.ui.theme.Spacing
 import com.celestiallemon.lagrange.ui.trends.DailyTrendChart
 import com.celestiallemon.lagrange.ui.trends.TrendsActions
 import com.celestiallemon.lagrange.ui.trends.TrendsContent
@@ -112,18 +117,20 @@ class TrendsSelectedDayUiTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
                 LagrangeTheme {
                     var selected by remember { mutableStateOf<LocalDate?>(null) }
-                    DailyTrendChart(
-                        report = shortReport,
-                        days = emptyMap(),
-                        bar = categoryColor(AppCategory.NEUTRAL),
-                        showMa7 = false,
-                        showMa28 = false,
-                        onToggleMa7 = {},
-                        onToggleMa28 = {},
-                        selected = selected,
-                        onSelect = { selected = it },
-                        onOpenDay = { error("A missing day has no day history") },
-                    )
+                    Panel(Modifier.padding(horizontal = Spacing.gutter)) {
+                        DailyTrendChart(
+                            report = shortReport,
+                            days = emptyMap(),
+                            bar = categoryColor(AppCategory.NEUTRAL),
+                            showMa7 = false,
+                            showMa28 = false,
+                            onToggleMa7 = {},
+                            onToggleMa28 = {},
+                            selected = selected,
+                            onSelect = { selected = it },
+                            onOpenDay = { error("A missing day has no day history") },
+                        )
+                    }
                 }
             }
         }
@@ -162,7 +169,7 @@ class TrendsSelectedDayUiTest {
         File(dir, "trends-selected-day.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
 
         compose.onNodeWithContentDescription("Day details").performClick()
-        compose.onNodeWithText("Screen time by category").assertExists()
+        compose.onNodeWithText("Distracting  ", substring = true).assertExists()
         compose.onNodeWithText("7-day average", substring = true).assertExists()
     }
 
