@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -56,6 +57,8 @@ fun LagrangeScreen(
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     /** Screen-specific controls that stay below the title while the list scrolls. */
     header: (@Composable () -> Unit)? = null,
+    /** Screen-specific controls above the app's bottom navigation. */
+    footer: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val barState = rememberTopAppBarState()
@@ -78,6 +81,11 @@ fun LagrangeScreen(
                 .nestedScroll(behavior.nestedScrollConnection),
             containerColor = MaterialTheme.colorScheme.surface,
             contentWindowInsets = WindowInsets(0.dp),
+            bottomBar = {
+                if (footer != null) {
+                    Column(Modifier.padding(bottom = contentPadding.calculateBottomPadding())) { footer() }
+                }
+            },
             topBar = {
                 Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
                     if (onBack != null) {
@@ -108,7 +116,7 @@ fun LagrangeScreen(
                     start = Spacing.gutter,
                     end = Spacing.gutter,
                     top = inner.calculateTopPadding() + Spacing.xs,
-                    bottom = contentPadding.calculateBottomPadding() + Spacing.xxxl,
+                    bottom = (if (footer == null) contentPadding else inner).calculateBottomPadding() + Spacing.xxxl,
                 ),
                 verticalArrangement = Arrangement.spacedBy(itemSpacing),
             ) {

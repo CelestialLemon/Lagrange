@@ -126,14 +126,16 @@ class TrendsActions(
 @Composable
 fun TrendsScreen(padding: PaddingValues, onOpenApp: (Long) -> Unit, onOpenDay: (LocalDate) -> Unit = {}, vm: TrendsViewModel = viewModel()) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val requested by vm.window.collectAsStateWithLifecycle()
     val report by vm.report.collectAsStateWithLifecycle()
     val apps by vm.apps.collectAsStateWithLifecycle()
     val metric by vm.metric.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
     val category by vm.category.collectAsStateWithLifecycle()
     val sort by vm.sort.collectAsStateWithLifecycle()
+    val currentUi = if (ui.requested == requested) ui else ui.copy(requested = requested, loading = true, error = null)
     TrendsContent(
-        TrendsUiModel(ui, report, apps, metric, query, category, sort),
+        TrendsUiModel(currentUi, report, apps, metric, query, category, sort),
         padding,
         TrendsActions(vm::setWindow, vm::setMetric, vm::setQuery, vm::setCategory, vm::setSort, vm::retry, onOpenApp, onOpenDay),
     )
@@ -164,10 +166,8 @@ fun TrendsContent(model: TrendsUiModel, padding: PaddingValues, actions: TrendsA
             TrendsView.WEEKDAYS -> weekdaysList
             TrendsView.APPS -> appsList
         },
-        header = {
-            TrendsTabs(view, onView = { view = it })
-            TrendsRangeControl(ui, onWindow = actions.onWindow)
-        },
+        header = { TrendsTabs(view, onView = { view = it }) },
+        footer = { TrendsRangeControl(ui, onWindow = actions.onWindow) },
     ) {
         item("status") {
             Column {

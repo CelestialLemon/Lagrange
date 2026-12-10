@@ -20,17 +20,12 @@ import androidx.compose.material.icons.automirrored.outlined.TrendingDown
 import androidx.compose.material.icons.automirrored.outlined.TrendingFlat
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,9 +69,7 @@ import com.celestiallemon.lagrange.ui.theme.Spacing
 import com.celestiallemon.lagrange.ui.theme.Tone
 import com.celestiallemon.lagrange.ui.today.dayStatusOf
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.abs
@@ -130,15 +123,9 @@ val DayQuality.tone: Tone
         DayQuality.NO_DATA -> Tone.Neutral
     }
 
-private fun LocalDate.utcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-
-private fun Long.utcDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
-
-
 // -- Window selector -----------------------------------------------------------------------------------------------
 
 /** `7D · 30D · 90D · 1Y · All · Custom`; Custom opens a Material date-range picker limited to [today]. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WindowChips(window: TrendWindow, today: LocalDate?, earliest: LocalDate?, onWindow: (TrendWindow) -> Unit, range: DateRange?, modifier: Modifier = Modifier) {
     var picking by remember { mutableStateOf(false) }
@@ -158,33 +145,10 @@ fun WindowChips(window: TrendWindow, today: LocalDate?, earliest: LocalDate?, on
         }
     }
     if (picking) {
-        val max = today ?: LocalDate.now()
-        val state = rememberDateRangePickerState(
-            initialSelectedStartDateMillis = (window.customStart ?: range?.start)?.utcMillis(),
-            initialSelectedEndDateMillis = (window.customEnd ?: range?.end)?.utcMillis(),
-            // Wide enough for the history, an earlier custom start, and at least last year.
-            yearRange = listOfNotNull(earliest?.year, (window.customStart ?: range?.start)?.year, max.minusYears(1).year).min()..max.year,
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long): Boolean = !utcTimeMillis.utcDate().isAfter(max)
-                override fun isSelectableYear(year: Int): Boolean = year <= max.year
-            },
-        )
-        DatePickerDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = {
-                TextButton(
-                    enabled = state.selectedStartDateMillis != null,
-                    onClick = {
-                        val start = state.selectedStartDateMillis?.utcDate()
-                        if (start != null) onWindow(TrendWindow.custom(start, state.selectedEndDateMillis?.utcDate() ?: start))
-                        picking = false
-                    },
-                ) { Text("Apply") }
-            },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
-        ) {
-            DateRangePicker(state = state, modifier = Modifier.height(480.dp), showModeToggle = true)
-        }
+        CustomTrendRangeDialog(window, today, earliest, range, onDismiss = { picking = false }, onApply = {
+            picking = false
+            onWindow(it)
+        })
     }
 }
 
