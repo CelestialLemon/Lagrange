@@ -44,6 +44,7 @@ import com.celestiallemon.lagrange.domain.TrendPoint
 import com.celestiallemon.lagrange.domain.TrendReport
 import com.celestiallemon.lagrange.ui.components.DetailSheet
 import com.celestiallemon.lagrange.ui.components.categoryColor
+import com.celestiallemon.lagrange.ui.components.label
 import com.celestiallemon.lagrange.ui.formatCount
 import com.celestiallemon.lagrange.ui.formatDurationShort
 import com.celestiallemon.lagrange.ui.theme.Spacing
