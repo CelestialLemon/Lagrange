@@ -14,12 +14,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -28,12 +34,17 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import com.celestiallemon.lagrange.data.db.AppCategory
+import com.celestiallemon.lagrange.domain.DailyMetrics
 import com.celestiallemon.lagrange.domain.DateRange
 import com.celestiallemon.lagrange.domain.DayQuality
+import com.celestiallemon.lagrange.domain.TrendCalculator
 import com.celestiallemon.lagrange.domain.TrendMetric
+import com.celestiallemon.lagrange.domain.TrendWindow
+import com.celestiallemon.lagrange.domain.WindowKind
 import com.celestiallemon.lagrange.ui.components.Panel
 import com.celestiallemon.lagrange.ui.components.categoryColor
 import com.celestiallemon.lagrange.ui.theme.LagrangeTheme
@@ -41,10 +52,12 @@ import com.celestiallemon.lagrange.ui.theme.Spacing
 import com.celestiallemon.lagrange.ui.trends.DailyTrendChart
 import com.celestiallemon.lagrange.ui.trends.TrendsActions
 import com.celestiallemon.lagrange.ui.trends.TrendsContent
+import com.celestiallemon.lagrange.ui.trends.TrendsUiModel
 import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -171,6 +184,79 @@ class TrendsSelectedDayUiTest {
         compose.onNodeWithContentDescription("Day details").performClick()
         compose.onNodeWithText("Distracting  ", substring = true).assertExists()
         compose.onNodeWithText("7-day average", substring = true).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w411dp-h1250dp-xhdpi")
+    fun opensTheEarliestRecordedDayInEveryPeriod() {
+        val fixture = ScreenFixtures.trends(TrendMetric.ACTIVE_USAGE)
+        val overview = requireNotNull(fixture.ui.overview)
+        val today = overview.data.today
+        val earliest = today.minusYears(2)
+        val yearStart = today.minusDays(364)
+        val days = overview.data.days + listOf(earliest, yearStart).associateWith {
+            DailyMetrics(it, DayQuality.BACKFILL)
+        }
+        var window by mutableStateOf(fixture.ui.requested)
+        var opened: LocalDate? = null
+        compose.setContent {
+            LagrangeTheme {
+                LagrangeShellContent(
+                    attention = false,
+                    todayContent = { _, _ -> Text("Today body") },
+                    trendsContent = { padding, _, _ ->
+                        val range = window.resolve(today, earliest)
+                        val data = overview.data.copy(window = window, range = range, days = days, earliest = earliest)
+                        val ui = fixture.ui.copy(requested = window, overview = overview.copy(data = data))
+                        val report = TrendCalculator.report(fixture.metric, window, range, days)
+                        TrendsContent(
+                            TrendsUiModel(ui, report, fixture.apps, fixture.metric, fixture.query, fixture.category, fixture.sort),
+                            padding,
+                            TrendsActions(onWindow = { window = it }, onOpenDay = { opened = it }),
+                        )
+                    },
+                    settingsContent = { _, _, _, _ -> Text("Settings body") },
+                )
+            }
+        }
+        compose.onNode(hasText("Trends") and isSelectable()).performClick()
+        val periodButton = compose.onNode(SemanticsMatcher("changes date range") {
+            it.config.getOrNull(SemanticsActions.OnClick)?.label == "Change date range"
+        })
+        val expected = listOf(
+            "Last 7 days" to TrendWindow(WindowKind.D7),
+            "Last 30 days" to TrendWindow(WindowKind.D30),
+            "Last 90 days" to TrendWindow(WindowKind.D90),
+            "Last 365 days" to TrendWindow(WindowKind.Y1),
+            "All time" to TrendWindow(WindowKind.ALL),
+            "Custom range" to TrendWindow.custom(earliest, today),
+        )
+        for ((label, expectedWindow) in expected) {
+            periodButton.assertIsDisplayed().performClick()
+            compose.onNode(hasText(label) and isSelectable()).performClick()
+            if (expectedWindow.kind == WindowKind.CUSTOM) {
+                compose.onNodeWithText("Apply").performClick()
+            }
+            compose.runOnIdle { assertEquals(expectedWindow, window) }
+            val target = expectedWindow.resolve(today, earliest).start
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Choose day"))
+            compose.onNodeWithText("Choose day").performClick()
+            compose.onNodeWithContentDescription("text input", substring = true).performClick()
+            compose.onNode(hasSetTextAction()).performTextReplacement(target.format(DateTimeFormatter.ofPattern("MMddyyyy", Locale.US)))
+            compose.onNodeWithText("Show day").assertIsEnabled().performClick()
+
+            // A recorded selection survives visiting another view within the same window.
+            compose.onNode(hasText("Weekdays") and isSelectable()).performClick()
+            periodButton.assertIsDisplayed()
+            compose.onNode(hasText("Daily") and isSelectable()).performClick().assertIsSelected()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("See this day"))
+            compose.onNodeWithText(formatted(target), useUnmergedTree = true).assertExists()
+            compose.onNodeWithText("See this day").performClick()
+            compose.runOnIdle {
+                assertEquals(label, target, opened)
+                opened = null
+            }
+        }
     }
 
     private fun formatted(date: LocalDate) = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(date)

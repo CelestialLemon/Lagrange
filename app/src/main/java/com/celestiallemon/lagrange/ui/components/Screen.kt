@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -55,6 +56,8 @@ fun LagrangeScreen(
     itemSpacing: androidx.compose.ui.unit.Dp = Spacing.s,
     /** Top bar icons: a screen's one or two global actions. */
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+    /** Compact tab screens can use the app navigation label and leave more space for content. */
+    showTitle: Boolean = true,
     /** Screen-specific controls that stay below the title while the list scrolls. */
     header: (@Composable () -> Unit)? = null,
     /** Screen-specific controls above the app's bottom navigation. */
@@ -87,7 +90,9 @@ fun LagrangeScreen(
                 }
             },
             topBar = {
-                Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+                val showAppBar = onBack != null || showTitle
+                val insets = if (showAppBar) Modifier else Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                Column(Modifier.background(MaterialTheme.colorScheme.surface).then(insets)) {
                     if (onBack != null) {
                         LargeTopAppBar(
                             title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -98,7 +103,7 @@ fun LagrangeScreen(
                             scrollBehavior = behavior,
                             colors = barColors,
                         )
-                    } else {
+                    } else if (showTitle) {
                         TopAppBar(
                             title = { Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             actions = actions,

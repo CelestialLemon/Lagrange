@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -141,6 +142,8 @@ fun TrendsScreen(padding: PaddingValues, onOpenApp: (Long) -> Unit, onOpenDay: (
     )
 }
 
+private const val COMPACT_HEIGHT_DP = 480
+
 private enum class TrendsView(val label: String) {
     DAILY("Daily"),
     WEEKDAYS("Weekdays"),
@@ -166,6 +169,7 @@ fun TrendsContent(model: TrendsUiModel, padding: PaddingValues, actions: TrendsA
             TrendsView.WEEKDAYS -> weekdaysList
             TrendsView.APPS -> appsList
         },
+        showTitle = LocalConfiguration.current.screenHeightDp >= COMPACT_HEIGHT_DP,
         header = { TrendsTabs(view, onView = { view = it }) },
         footer = { TrendsRangeControl(ui, onWindow = actions.onWindow) },
     ) {
