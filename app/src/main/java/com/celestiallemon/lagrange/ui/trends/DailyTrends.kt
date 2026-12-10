@@ -32,30 +32,18 @@ import androidx.compose.ui.unit.dp
 import com.celestiallemon.lagrange.data.db.AppCategory
 import com.celestiallemon.lagrange.domain.DailyMetrics
 import com.celestiallemon.lagrange.domain.DateRange
-import com.celestiallemon.lagrange.domain.DayBreakdown
 import com.celestiallemon.lagrange.domain.DayQuality
 import com.celestiallemon.lagrange.domain.TrendMetric
-import com.celestiallemon.lagrange.domain.TrendPoint
 import com.celestiallemon.lagrange.domain.TrendReport
 import com.celestiallemon.lagrange.domain.TrendWindow
 import com.celestiallemon.lagrange.ui.components.Info
 import com.celestiallemon.lagrange.ui.components.InfoButton
 import com.celestiallemon.lagrange.ui.components.Panel
 import com.celestiallemon.lagrange.ui.components.categoryColor
-import com.celestiallemon.lagrange.ui.formatDay
-import com.celestiallemon.lagrange.ui.formatDurationShort
 import com.celestiallemon.lagrange.ui.theme.Spacing
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
-
-/** A chart point and its full daily rollup, shared by bar taps and calendar selection. */
-internal data class DailyTrendSelection(
-    val point: TrendPoint,
-    val metric: TrendMetric,
-    val day: DailyMetrics?,
-    val today: LocalDate?,
-)
 
 @Composable
 internal fun DailyTrends(
@@ -66,9 +54,6 @@ internal fun DailyTrends(
     onMetric: (TrendMetric) -> Unit,
     onOpenDay: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
-    selectedDayContent: @Composable (DailyTrendSelection, (() -> Unit)?) -> Unit = { selection, onOpen ->
-        DailySelectionCallout(selection, onOpen)
-    },
 ) {
     var selected by key(requestedWindow, report.range) {
         rememberSaveable { mutableStateOf<String?>(null) }
@@ -81,7 +66,7 @@ internal fun DailyTrends(
         ChartPanel(
             report, bar, ma7, ma28, { ma7 = !ma7 }, { ma28 = !ma28 },
             selected?.let(LocalDate::parse), { selected = it?.toString() }, onMetric,
-            days, today, onOpenDay, selectedDayContent,
+            days, today, onOpenDay,
         )
         Row(Modifier.padding(horizontal = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
             CoverageLegend(
@@ -117,17 +102,8 @@ private fun ChartPanel(
     days: Map<LocalDate, DailyMetrics>,
     today: LocalDate?,
     onOpenDay: (LocalDate) -> Unit,
-    selectedDayContent: @Composable (DailyTrendSelection, (() -> Unit)?) -> Unit,
 ) {
     val metric = r.metric
-    val stacked = metric == TrendMetric.ACTIVE_USAGE
-    val stackColors = DayBreakdown.COUNTED.map { categoryColor(it) }
-    val stack = remember(days, stacked) {
-        if (!stacked) null else days.mapValues { (_, d) -> listOf(d.distractingMs.toDouble(), d.neutralMs.toDouble(), d.utilityMs.toDouble()) }
-    }
-    val colors = rememberTrendColors(bar = bar)
-    val budget = r.points.lastOrNull { it.reference != null }?.reference
-    val refLabel = budget?.let { "Budget ${formatDurationShort(it.toLong())}" }
     val recordedDates = remember(r.points) {
         r.points.asSequence().filter { it.sample.quality != DayQuality.NO_DATA }.map { it.date }.toSet()
     }
@@ -139,38 +115,7 @@ private fun ChartPanel(
             selected = selected,
             onSelect = onSelect,
         )
-        TrendChart(
-            points = r.points,
-            unit = metric.unit,
-            diverging = metric.diverging,
-            showMa7 = ma7,
-            showMa28 = ma28,
-            referenceLabel = refLabel,
-            selected = selected,
-            onSelect = onSelect,
-            description = "${metric.label} over ${r.range.days} days, averaging ${formatMetric(r.coveredMean, metric.unit)} per covered day",
-            colors = colors,
-            stack = stack,
-            stackColors = stackColors,
-        )
-        if (stacked) CategoryKey(DayBreakdown.COUNTED.zip(stackColors))
-        ChartLegend(ma7, ma28, refLabel?.let { "Daily budget" }, colors, toggle7, toggle28)
-        val point = selected?.let { d -> r.points.firstOrNull { it.date == d } }
-        if (point != null) {
-            val openDay: (() -> Unit)? =
-                if (point.sample.quality != DayQuality.NO_DATA) ({ onOpenDay(point.date) }) else null
-            selectedDayContent(DailyTrendSelection(point, metric, days[point.date], today), openDay)
-        } else {
-            Text(
-                if (metric == TrendMetric.PHYSICAL_PICKUPS) {
-                    "The inner bar is sessions (unlocks, quick locks merged). Tap a bar to see that day."
-                } else {
-                    "Tap a bar to see that day."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        DailyTrendChart(r, days, bar, ma7, ma28, toggle7, toggle28, selected, onSelect, onOpenDay, today)
     }
 }
 
@@ -215,37 +160,3 @@ private fun ChooseChartDay(range: DateRange, recordedDates: Set<LocalDate>, sele
 }
 
 private fun Long.chartDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
-
-@Composable
-private fun DailySelectionCallout(selection: DailyTrendSelection, onOpen: (() -> Unit)?) {
-    val (point, metric, day, today) = selection
-    val dateLabel = when (point.date) {
-        today -> "Today"
-        today?.minusDays(1) -> "Yesterday"
-        else -> formatDay(point.date) + if (point.date.year != today?.year) " ${point.date.year}" else ""
-    }
-    val recorded = day?.takeIf { point.sample.quality != DayQuality.NO_DATA }
-    val summary = recorded?.let {
-        buildList {
-            if (metric != TrendMetric.ACTIVE_USAGE) {
-                val prefix = if (it.quality == DayQuality.PARTIAL) "≥ " else ""
-                add("$prefix${formatDurationShort(it.activeMs)} screen time")
-            }
-            if (metric != TrendMetric.DISTRACTING && it.distractingMs == 0L) add("0m distracting")
-            if (metric != TrendMetric.PHYSICAL_PICKUPS) add("${it.pickups} pickups")
-        }.joinToString(" · ")
-    }
-    DayCallout(
-        point,
-        metric.unit,
-        valueLabel = metric.label,
-        secondaryLabel = if (metric == TrendMetric.PHYSICAL_PICKUPS) "sessions" else null,
-        parts = recorded?.let {
-            DayBreakdown.COUNTED.zip(listOf(it.distractingMs, it.neutralMs, it.utilityMs))
-                .filterNot { (category, _) -> metric == TrendMetric.DISTRACTING && category == AppCategory.DISTRACTING }
-        },
-        onOpen = onOpen,
-        dateLabel = dateLabel,
-        summary = summary,
-    )
-}

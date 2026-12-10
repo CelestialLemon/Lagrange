@@ -83,7 +83,6 @@ class DayHistoryUiTest {
         var opened: LocalDate? = null
         val model = f.trends(TrendMetric.GLANCES)
         val yesterday = f.date.minusDays(1)
-        val rollup = requireNotNull(model.ui.overview).data.days.getValue(yesterday)
         compose.setContent {
             LagrangeTheme {
                 LagrangeShellContent(
@@ -110,8 +109,8 @@ class DayHistoryUiTest {
         compose.onNodeWithText("Show day").performClick()
 
         scrollTo("See this day")
-        compose.onNodeWithText("Yesterday").assertExists()
-        compose.onNodeWithText("${formatDurationShort(rollup.activeMs)} screen time · ${rollup.pickups} pickups").assertExists()
+        val date = java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.MEDIUM).format(yesterday)
+        compose.onNodeWithText(date, useUnmergedTree = true).assertExists()
         compose.onNodeWithText("See this day").performClick()
         assertEquals(yesterday, opened)
         compose.onNodeWithText("Day by day").assertDoesNotExist()
