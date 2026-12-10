@@ -50,6 +50,8 @@ fun LagrangeScreen(
     arrivalKey: Any? = Unit,
     /** Gap between items. Dense tools (the inspector) use less. */
     itemSpacing: androidx.compose.ui.unit.Dp = Spacing.s,
+    /** Top bar icons: a screen's one or two global actions. */
+    actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
     val barState = rememberTopAppBarState()
@@ -79,12 +81,14 @@ fun LagrangeScreen(
                         navigationIcon = {
                             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
                         },
+                        actions = actions,
                         scrollBehavior = behavior,
                         colors = barColors,
                     )
                 } else {
                     TopAppBar(
                         title = { Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        actions = actions,
                         scrollBehavior = behavior,
                         colors = barColors,
                     )

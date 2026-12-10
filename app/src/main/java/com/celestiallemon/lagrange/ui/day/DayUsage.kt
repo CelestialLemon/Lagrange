@@ -1,6 +1,10 @@
 package com.celestiallemon.lagrange.ui.day
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -18,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -68,15 +71,11 @@ import kotlin.math.atan2
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/** How many apps the list shows before "Show all". */
-internal const val APPS_PREVIEW = 8
-
-/** What the day's usage section remembers: the list's category filter and whether it shows every app. */
+/** What the day's usage remembers: the app list's category filter, and the arc picked in the sunburst. */
 @Stable
-class DayUsageState internal constructor(filter: MutableState<String?>, expanded: MutableState<Boolean>) {
+class DayUsageState internal constructor(filter: MutableState<String?>) {
     var filterName by filter
         private set
-    var appsExpanded by expanded
 
     /** The arc picked in the sunburst; not saved, a highlight is a passing thing. */
     var selected by mutableStateOf<SunburstKey?>(null)
@@ -104,63 +103,99 @@ class DayUsageState internal constructor(filter: MutableState<String?>, expanded
 @Composable
 fun rememberDayUsageState(key: Any? = Unit): DayUsageState {
     val filter = rememberSaveable(key) { mutableStateOf<String?>(null) }
-    val expanded = rememberSaveable(key) { mutableStateOf(false) }
-    return remember(filter, expanded) { DayUsageState(filter, expanded) }
+    return remember(filter) { DayUsageState(filter) }
 }
 
 /**
- * The day's usage, Digital Wellbeing style: a sunburst (categories inside, apps outside) with the distracting share,
- * then every app used that day with its time and opens. Emits lazy items so a long app list stays cheap.
+ * The top of a day: the sunburst (categories inside, apps outside) with the day's total in the middle, and one
+ * legend cell per category underneath. Tapping an arc or a cell narrows the app list below to it.
  */
-fun LazyListScope.dayUsageItems(
+@Composable
+fun UsageHero(
+    b: DayBreakdown,
+    state: DayUsageState,
+    modifier: Modifier = Modifier,
+    /** The middle of the ring while nothing is picked: the day's total and how it compares. */
+    center: @Composable () -> Unit,
+) {
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
+        UsageSunburst(
+            b,
+            state.selected,
+            state::select,
+            Modifier
+                .fillMaxWidth(0.82f)
+                .widthIn(max = 340.dp),
+            center = center,
+        )
+        if (!b.isEmpty) CategoryLegend(b, state)
+    }
+}
+
+/** One cell per counted category: its colour, time and share. The cell for the list's filter is lifted. */
+@Composable
+private fun CategoryLegend(b: DayBreakdown, state: DayUsageState) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        b.categories.forEach { slice ->
+            val active = state.filter == slice.category
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(MaterialTheme.shapes.medium)
+                    .background(if (active) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent)
+                    .selectable(selected = active, role = Role.Tab) { state.setFilter(if (active) null else slice.category) }
+                    .padding(vertical = Spacing.s, horizontal = Spacing.xs),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Dot(categoryColor(slice.category), size = 8.dp)
+                    Spacer(Modifier.width(Spacing.xs))
+                    Text(slice.category.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+                Text(formatDurationShort(slice.totalMs), style = NumberStyles.stat.copy(fontSize = NumberStyles.stat.fontSize * 0.75f), maxLines = 1)
+                Text("${(b.share(slice.category) * 100).roundToInt()}%", style = NumberStyles.inline, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Every app used that day, longest first, filtered by the category picked above. Lazy rows, so a long day stays cheap. */
+fun LazyListScope.appListItems(
     breakdown: DayBreakdown,
     state: DayUsageState,
     onOpenApp: ((Long) -> Unit)?,
-    modifier: Modifier = Modifier,
-    emptyText: String = "No app time yet today.",
+    emptyText: String,
 ) {
-    item("usage-header") {
-        SectionHeader(
-            "Where your time went",
-            modifier = modifier,
-            supporting = if (breakdown.isEmpty) null else "${formatDurationShort(breakdown.totalMs)} across ${breakdown.apps.size} ${if (breakdown.apps.size == 1) "app" else "apps"}",
-            info = Info(
-                "Categories",
-                "The inner ring is your categories, the outer ring the apps inside each. Tap an arc to see it, or the " +
-                    "middle to clear.\n\nDistracting apps count toward your budget. Neutral apps (messaging, the browser) are " +
-                    "tracked normally. Utility apps (maps, banking, 2FA) are tracked separately. Excluded apps (the " +
-                    "launcher, system UI) and Lagrange itself are left out.\n\nChanging an app's category re-colours its whole history.",
-            ),
-        )
-    }
-    if (breakdown.isEmpty) {
-        item("usage-empty") {
-            Text(emptyText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        return
-    }
-    item("usage-chart") { UsagePanel(breakdown, state) }
-
     val filter = state.filter
     val list = if (filter == null) breakdown.apps else breakdown.apps.filter { it.category == filter }
-    val shown = if (state.appsExpanded) list else list.take(APPS_PREVIEW)
-    item("usage-apps-header") {
+    item("apps-header") {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            SectionHeader("Apps", supporting = "${list.size} used" + (filter?.let { " · ${it.label.lowercase()}" } ?: ""), topPadding = Spacing.l)
-            // A filter whose apps have all moved category (or a lone category) keeps its chips, so "All" is always reachable.
+            SectionHeader(
+                "Apps",
+                supporting = if (breakdown.isEmpty) null else "${list.size} used" + (filter?.let { " · ${it.label.lowercase()}" } ?: ""),
+                info = Info(
+                    "Categories",
+                    "The inner ring is your categories, the outer ring the apps inside each. Tap an arc or a category to " +
+                        "narrow this list; tap the middle of the ring to clear it.\n\nDistracting apps count toward your " +
+                        "budget. Neutral apps (messaging, the browser) are tracked normally. Utility apps (maps, banking, 2FA) " +
+                        "are tracked separately. Excluded apps (the launcher, system UI) and Lagrange itself are left out." +
+                        "\n\nChanging an app's category re-colours its whole history.",
+                ),
+            )
+            // A filter whose apps have all moved category keeps its chips, so "All" is always reachable.
             val options = listOf<AppCategory?>(null) + (breakdown.categories.map { it.category } + listOfNotNull(filter)).distinct()
             if (options.size > 2 || filter != null) Choice(options, filter, state::setFilter, { it?.label ?: "All" }, forceChips = true)
         }
     }
-    val top = list.firstOrNull()?.totalMs?.coerceAtLeast(1) ?: 1
-    items(shown, key = { "usage-app-${it.pkgId}" }) { app -> AppUsageRow(app, top, onOpenApp) }
-    if (list.size > APPS_PREVIEW) {
-        item("usage-apps-more") {
-            TextButton(onClick = { state.appsExpanded = !state.appsExpanded }, modifier = Modifier.fillMaxWidth()) {
-                Text(if (state.appsExpanded) "Show fewer" else "Show all ${list.size} apps")
-            }
+    if (breakdown.isEmpty) {
+        item("apps-empty") {
+            Text(emptyText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        return
     }
+    val top = list.firstOrNull()?.totalMs?.coerceAtLeast(1) ?: 1
+    items(list, key = { "app-${it.pkgId}" }) { app -> AppUsageRow(app, top, onOpenApp) }
 }
 
 @Composable
@@ -181,45 +216,6 @@ private fun AppUsageRow(app: AppUsage, top: Long, onOpenApp: ((Long) -> Unit)?) 
     )
 }
 
-/** The sunburst with its legend: one row per category, with its time and share of the day. */
-@Composable
-private fun UsagePanel(b: DayBreakdown, state: DayUsageState) {
-    Panel(spacing = Spacing.l) {
-        UsageSunburst(b, state.selected, state::select, Modifier.align(Alignment.CenterHorizontally))
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            b.categories.forEach { slice ->
-                val active = state.filter == slice.category
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable(onClickLabel = "Show ${slice.category.label.lowercase()} apps") {
-                            state.setFilter(if (active) null else slice.category)
-                        }
-                        .padding(vertical = Spacing.xs, horizontal = Spacing.xs),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Dot(categoryColor(slice.category), size = 10.dp)
-                    Spacer(Modifier.width(Spacing.s))
-                    Text(
-                        slice.category.label,
-                        style = if (active) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(formatDurationShort(slice.totalMs), style = NumberStyles.inline)
-                    Text(
-                        "${(b.share(slice.category) * 100).roundToInt()}%",
-                        style = NumberStyles.inline,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.widthIn(min = 48.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
 /**
  * Two rings: categories inside, the apps inside each category outside, each app nested under its category. The
  * middle shows the day's total and distracting share, or whatever arc was tapped. Tapping the middle clears it.
@@ -230,10 +226,11 @@ fun UsageSunburst(
     selected: SunburstKey?,
     onSelect: (SunburstKey?) -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 240.dp,
+    center: @Composable () -> Unit = { DefaultCenter(b) },
 ) {
     val arcs = remember(b) { SunburstLayout.of(b) }
-    val surface = MaterialTheme.colorScheme.surfaceContainerLow
+    val surface = MaterialTheme.colorScheme.surface
+    val track = MaterialTheme.colorScheme.surfaceContainerHigh
     val colors = DayBreakdown.COUNTED.associateWith { categoryColor(it) }
     val reduced = Lagrange.reducedMotion
     // Revealed once; live updates (Today's numbers move every minute) redraw in place.
@@ -246,7 +243,7 @@ fun UsageSunburst(
 
     Box(
         modifier
-            .size(size)
+            .aspectRatio(1f)
             .semantics { contentDescription = describe(b) }
             .pointerInput(Unit) {
                 detectTapGestures { p ->
@@ -272,6 +269,11 @@ fun UsageSunburst(
             val g = RingGeometry.of(this.size.width, this.size.height)
             val reveal = sweep.value
             val gapDeg = 0.8f
+            // A faint track, so an empty morning still reads as a ring waiting to fill.
+            for ((from, to) in listOf(g.innerFrom to g.innerTo, g.outerFrom to g.outerTo)) {
+                val mid = (from + to) / 2
+                drawCircle(track, radius = mid, center = Offset(g.cx, g.cy), style = Stroke(to - from))
+            }
             for (arc in arcs) {
                 val base = colors[arc.category] ?: Color.Gray
                 val shade = when {
@@ -298,18 +300,9 @@ fun UsageSunburst(
                 )
             }
         }
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(size * 0.4f)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth(0.46f)) {
             if (picked == null) {
-                Text(formatDurationShort(b.totalMs), style = NumberStyles.stat, maxLines = 1)
-                Text("screen time", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (b.distractingMs > 0) {
-                    Text(
-                        "${(b.share(AppCategory.DISTRACTING) * 100).roundToInt()}% distracting",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = categoryColor(AppCategory.DISTRACTING),
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                center()
             } else {
                 val title = if (picked.ring == SunburstLayout.INNER) picked.category.label else picked.label
                 Text(title, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -323,6 +316,12 @@ fun UsageSunburst(
             }
         }
     }
+}
+
+@Composable
+private fun DefaultCenter(b: DayBreakdown) {
+    Text(formatDurationShort(b.totalMs), style = NumberStyles.stat, maxLines = 1)
+    Text("screen time", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** An arc stays lit when it is the picked one, or its category (or the picked category's apps). */
