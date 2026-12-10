@@ -3,6 +3,8 @@ package com.celestiallemon.lagrange.ui
 import android.app.Application
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Button
+import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -21,6 +23,8 @@ import com.celestiallemon.lagrange.ui.today.TodayContent
 import com.celestiallemon.lagrange.ui.trends.TrendsActions
 import com.celestiallemon.lagrange.ui.trends.TrendsContent
 import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -73,6 +77,7 @@ class DayHistoryUiTest {
         compose.onNodeWithText("From notifications").assertExists()
     }
 
+    @OptIn(ExperimentalMaterial3Api::class)
     @Test
     fun `Trends opens a chosen calendar day through the chart`() {
         var opened: LocalDate? = null
@@ -94,7 +99,14 @@ class DayHistoryUiTest {
         compose.onNode(hasText("Trends") and isSelectable()).performClick()
         scrollTo("Choose day")
         compose.onNodeWithText("Choose day").performClick()
-        compose.onNodeWithText(yesterday.dayOfMonth.toString(), useUnmergedTree = true).performClick()
+        val calendarLabel = requireNotNull(
+            DatePickerDefaults.dateFormatter().formatDate(
+                yesterday.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+                Locale.getDefault(),
+                forContentDescription = true,
+            ),
+        )
+        compose.onNodeWithText(calendarLabel, substring = true).performClick()
         compose.onNodeWithText("Show day").performClick()
 
         scrollTo("See this day")
