@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextMeasurer
@@ -114,11 +115,19 @@ fun TrendChart(
     /** Optional parts of each day's bar (e.g. time by category), drawn bottom up in [stackColors]. */
     stack: Map<LocalDate, List<Double>>? = null,
     stackColors: List<Color> = emptyList(),
+    showSelectionCursor: Boolean = false,
 ) {
     val measurer = rememberTextMeasurer()
     val labelStyle = NumberStyles.axis.copy(color = colors.label, fontSize = 10.sp)
     val refStyle = labelStyle.copy(color = colors.reference)
-    val geometry = remember(points, diverging, showMa7, showMa28) { ChartScale.of(points, diverging, showMa7, showMa28, unit) }
+    val geometry = remember(points, diverging, showMa7, showMa28, unit) { ChartScale.of(points, diverging, showMa7, showMa28, unit) }
+    val axisWidth = with(LocalDensity.current) {
+        val smallest = AXIS_WIDTH.toPx()
+        if (!showSelectionCursor) smallest else {
+            val labelWidth = geometry.ticks.maxOf { measurer.measure(formatAxis(it, unit), labelStyle).size.width }
+            maxOf(smallest, labelWidth + 6.dp.toPx())
+        }
+    }
     // The tap handler outlives recompositions (keyed on the data only), so it reads the latest selection.
     val currentSelected by rememberUpdatedState(selected)
     val currentOnSelect by rememberUpdatedState(onSelect)
@@ -131,21 +140,23 @@ fun TrendChart(
             .fillMaxWidth()
             .height(height)
             .semantics { contentDescription = description }
-            .pointerInput(points) {
+            .pointerInput(points, axisWidth) {
                 detectTapGestures { offset ->
-                    val axis = AXIS_WIDTH.toPx()
-                    if (points.isEmpty() || offset.x < axis) return@detectTapGestures currentOnSelect(null)
-                    val slot = (size.width - axis) / points.size
-                    val i = ((offset.x - axis) / slot).toInt().coerceIn(0, points.lastIndex)
+                    if (points.isEmpty() || offset.x < axisWidth || size.width <= axisWidth) {
+                        return@detectTapGestures currentOnSelect(null)
+                    }
+                    val slot = (size.width - axisWidth) / points.size
+                    val i = ((offset.x - axisWidth) / slot).toInt().coerceIn(0, points.lastIndex)
                     val date = points[i].date
                     currentOnSelect(if (date == currentSelected) null else date)
                 }
             },
     ) {
-        if (points.isEmpty()) return@Canvas
+        if (points.isEmpty() || size.width <= axisWidth) return@Canvas
         val g0 = grow.value
-        val axis = AXIS_WIDTH.toPx()
-        val bottomPad = 18.dp.toPx()
+        val axis = axisWidth
+        val labelHeight = measurer.measure("0", labelStyle).size.height
+        val bottomPad = if (showSelectionCursor) maxOf(18.dp.toPx(), labelHeight + 6.dp.toPx()) else 18.dp.toPx()
         val topPad = 8.dp.toPx()
         val plot = Rect(axis, topPad, size.width, size.height - bottomPad)
         val g = geometry
@@ -162,9 +173,9 @@ fun TrendChart(
         val slot = plot.width / points.size
         val barW = (slot * if (points.size > 120) 0.9f else 0.68f).coerceIn(1f, MAX_BAR_WIDTH.toPx())
         val radius = CornerRadius(minOf(barW / 2, 6.dp.toPx()))
-        selected?.let { d ->
-            val i = points.indexOfFirst { it.date == d }
-            if (i >= 0) drawRect(colors.highlight, Offset(plot.left + slot * i, plot.top), Size(slot, plot.height))
+        val selectedIndex = points.indexOfFirst { it.date == selected }
+        if (selectedIndex >= 0) {
+            drawRect(colors.highlight, Offset(plot.left + slot * selectedIndex, plot.top), Size(slot, plot.height))
         }
 
         // Days with no data: one faint hatched block per contiguous run (a year of gaps is a few rects, not 365).
@@ -291,26 +302,47 @@ fun TrendChart(
         if (showMa28) smoothLine(points.map { it.ma28 }, plot, slot, ::y, colors.ma28.copy(alpha = colors.ma28.alpha * lineAlpha), 1.5.dp.toPx(), PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())))
         if (showMa7) smoothLine(points.map { it.ma7 }, plot, slot, ::y, colors.ma7.copy(alpha = colors.ma7.alpha * lineAlpha), 2.dp.toPx())
 
-        // X labels: every weekday for a week or two; otherwise first, middle and last day.
+        if (showSelectionCursor && selectedIndex >= 0) {
+            val x = plot.left + slot * (selectedIndex + 0.5f)
+            // A visible marker even when the selected day is a gap or has a subpixel slot.
+            drawLine(colors.label, Offset(x, plot.bottom - 7.dp.toPx()), Offset(x, plot.bottom), 2.dp.toPx())
+            drawCircle(colors.label, 2.dp.toPx(), Offset(x, plot.bottom))
+        }
+
+        // Use the compact labels when there is room for every day.
         if (points.size <= 14) {
-            points.forEachIndexed { i, p ->
+            val labels = points.map { p ->
                 val text = if (points.size <= 7) axisWeekday.format(p.date) else p.date.dayOfMonth.toString()
-                val layout = measurer.measure(text, labelStyle)
-                val cx = plot.left + slot * i + slot / 2
-                drawText(layout, topLeft = Offset(cx - layout.size.width / 2, plot.bottom + 4.dp.toPx()))
+                measurer.measure(text, labelStyle)
             }
-            return@Canvas
+            if (!showSelectionCursor || labels.all { it.size.width + 4.dp.toPx() <= slot }) {
+                labels.forEachIndexed { i, layout ->
+                    val cx = plot.left + slot * i + slot / 2
+                    drawText(layout, topLeft = Offset(cx - layout.size.width / 2, plot.bottom + 4.dp.toPx()))
+                }
+                return@Canvas
+            }
         }
         val idx = listOf(0, points.size / 2, points.lastIndex).distinct()
         val fmt = if (points.size > 200) axisMonth else axisDate
+        val layouts = idx.map { measurer.measure(fmt.format(points[it].date), labelStyle) }
         idx.forEachIndexed { k, i ->
-            val text = fmt.format(points[i].date)
-            val layout = measurer.measure(text, labelStyle)
+            val layout = layouts[k]
             val cx = plot.left + slot * i + slot / 2
             val x = when (k) {
                 0 -> plot.left
                 idx.lastIndex -> plot.right - layout.size.width
                 else -> cx - layout.size.width / 2
+            }
+            if (showSelectionCursor && idx.size > 1) {
+                val gap = 4.dp.toPx()
+                val room = when (k) {
+                    0 -> layout.size.width <= plot.width
+                    idx.lastIndex -> x >= plot.left + layouts.first().size.width + gap
+                    else -> x >= plot.left + layouts.first().size.width + gap &&
+                        x + layout.size.width + gap <= plot.right - layouts.last().size.width
+                }
+                if (!room) return@forEachIndexed
             }
             drawText(layout, topLeft = Offset(x, plot.bottom + 4.dp.toPx()))
         }

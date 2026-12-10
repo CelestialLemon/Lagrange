@@ -20,17 +20,12 @@ import androidx.compose.material.icons.automirrored.outlined.TrendingDown
 import androidx.compose.material.icons.automirrored.outlined.TrendingFlat
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,7 +45,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.celestiallemon.lagrange.data.db.AppCategory
 import com.celestiallemon.lagrange.data.db.DayStatus
-import com.celestiallemon.lagrange.domain.DailyMetrics
 import com.celestiallemon.lagrange.domain.DateRange
 import com.celestiallemon.lagrange.domain.DayAverage
 import com.celestiallemon.lagrange.domain.DayQuality
@@ -62,8 +56,6 @@ import com.celestiallemon.lagrange.domain.WeekSplit
 import com.celestiallemon.lagrange.domain.WindowKind
 import com.celestiallemon.lagrange.ui.components.Dot
 import com.celestiallemon.lagrange.ui.components.Panel
-import com.celestiallemon.lagrange.ui.components.Segment
-import com.celestiallemon.lagrange.ui.components.SplitMeter
 import com.celestiallemon.lagrange.ui.components.Stat
 import com.celestiallemon.lagrange.ui.components.categoryColor
 import com.celestiallemon.lagrange.ui.components.label
@@ -77,9 +69,7 @@ import com.celestiallemon.lagrange.ui.theme.Spacing
 import com.celestiallemon.lagrange.ui.theme.Tone
 import com.celestiallemon.lagrange.ui.today.dayStatusOf
 import java.time.DayOfWeek
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.abs
@@ -133,15 +123,9 @@ val DayQuality.tone: Tone
         DayQuality.NO_DATA -> Tone.Neutral
     }
 
-private fun LocalDate.utcMillis(): Long = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-
-private fun Long.utcDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
-
-
 // -- Window selector -----------------------------------------------------------------------------------------------
 
 /** `7D · 30D · 90D · 1Y · All · Custom`; Custom opens a Material date-range picker limited to [today]. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WindowChips(window: TrendWindow, today: LocalDate?, earliest: LocalDate?, onWindow: (TrendWindow) -> Unit, range: DateRange?, modifier: Modifier = Modifier) {
     var picking by remember { mutableStateOf(false) }
@@ -161,33 +145,10 @@ fun WindowChips(window: TrendWindow, today: LocalDate?, earliest: LocalDate?, on
         }
     }
     if (picking) {
-        val max = today ?: LocalDate.now()
-        val state = rememberDateRangePickerState(
-            initialSelectedStartDateMillis = (window.customStart ?: range?.start)?.utcMillis(),
-            initialSelectedEndDateMillis = (window.customEnd ?: range?.end)?.utcMillis(),
-            // Wide enough for the history, an earlier custom start, and at least last year.
-            yearRange = listOfNotNull(earliest?.year, (window.customStart ?: range?.start)?.year, max.minusYears(1).year).min()..max.year,
-            selectableDates = object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long): Boolean = !utcTimeMillis.utcDate().isAfter(max)
-                override fun isSelectableYear(year: Int): Boolean = year <= max.year
-            },
-        )
-        DatePickerDialog(
-            onDismissRequest = { picking = false },
-            confirmButton = {
-                TextButton(
-                    enabled = state.selectedStartDateMillis != null,
-                    onClick = {
-                        val start = state.selectedStartDateMillis?.utcDate()
-                        if (start != null) onWindow(TrendWindow.custom(start, state.selectedEndDateMillis?.utcDate() ?: start))
-                        picking = false
-                    },
-                ) { Text("Apply") }
-            },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
-        ) {
-            DateRangePicker(state = state, modifier = Modifier.height(480.dp), showModeToggle = true)
-        }
+        CustomTrendRangeDialog(window, today, earliest, range, onDismiss = { picking = false }, onApply = {
+            picking = false
+            onWindow(it)
+        })
     }
 }
 
@@ -311,12 +272,14 @@ fun DayCallout(
     secondaryLabel: String?,
     parts: List<Pair<AppCategory, Long>>? = null,
     onOpen: (() -> Unit)? = null,
+    dateLabel: String = formatDay(p.date),
+    summary: String? = null,
 ) {
     val s = p.sample
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(formatDay(p.date), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(dateLabel, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 when (dayStatusOf(s.dayStatus?.name)) {
                     DayStatus.SPIKE -> Tag("Spike", tone = Tone.Ember)
                     DayStatus.GOOD_DAY -> Tag("Good day", tone = Tone.Good)
@@ -341,6 +304,9 @@ fun DayCallout(
             }
             val avgs = listOfNotNull(p.ma7?.let { "7-day ${formatMetric(it, unit)}" }, p.ma28?.let { "28-day ${formatMetric(it, unit)}" }, p.reference?.let { "line ${formatMetric(it, unit)}" })
             if (avgs.isNotEmpty()) Text(avgs.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!summary.isNullOrEmpty()) {
+                Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (parts != null && parts.any { it.second > 0 }) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
                     parts.filter { it.second > 0 }.forEach { (c, ms) ->
@@ -375,49 +341,6 @@ fun CategoryKey(entries: List<Pair<AppCategory, Color>>) {
                 Spacer(Modifier.width(6.dp))
                 Text(c.label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        }
-    }
-}
-
-// -- Day by day ----------------------------------------------------------------------------------------------------
-
-/** One day of history: its screen time split by category, and the way into it. */
-@Composable
-fun DayHistoryRow(d: DailyMetrics, today: LocalDate?, onClick: () -> Unit) {
-    val title = when (d.date) {
-        today -> "Today"
-        today?.minusDays(1) -> "Yesterday"
-        else -> formatDay(d.date)
-    }
-    Panel(onClick = onClick, onClickLabel = "Open $title", padding = PaddingValues(horizontal = Spacing.l, vertical = Spacing.m), spacing = Spacing.s) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "${formatDurationShort(d.distractingMs)} distracting · ${d.pickups} pickups",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (d.quality == DayQuality.PARTIAL || d.quality == DayQuality.IN_PROGRESS) {
-                Tag(d.quality.label, tone = d.quality.tone)
-                Spacer(Modifier.width(Spacing.s))
-            }
-            Text(
-                (if (d.quality == DayQuality.PARTIAL) "≥ " else "") + formatDurationShort(d.activeMs),
-                style = NumberStyles.inline,
-            )
-            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (d.activeMs > 0) {
-            SplitMeter(
-                listOf(
-                    Segment(d.distractingMs.toFloat(), categoryColor(AppCategory.DISTRACTING)),
-                    Segment(d.neutralMs.toFloat(), categoryColor(AppCategory.NEUTRAL)),
-                    Segment(d.utilityMs.toFloat(), categoryColor(AppCategory.UTILITY)),
-                ),
-                height = 6.dp,
-            )
         }
     }
 }

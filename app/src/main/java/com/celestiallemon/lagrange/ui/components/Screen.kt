@@ -1,9 +1,13 @@
 package com.celestiallemon.lagrange.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -52,6 +56,12 @@ fun LagrangeScreen(
     itemSpacing: androidx.compose.ui.unit.Dp = Spacing.s,
     /** Top bar icons: a screen's one or two global actions. */
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+    /** Compact tab screens can use the app navigation label and leave more space for content. */
+    showTitle: Boolean = true,
+    /** Screen-specific controls that stay below the title while the list scrolls. */
+    header: (@Composable () -> Unit)? = null,
+    /** Screen-specific controls above the app's bottom navigation. */
+    footer: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val barState = rememberTopAppBarState()
@@ -74,24 +84,34 @@ fun LagrangeScreen(
                 .nestedScroll(behavior.nestedScrollConnection),
             containerColor = MaterialTheme.colorScheme.surface,
             contentWindowInsets = WindowInsets(0.dp),
+            bottomBar = {
+                if (footer != null) {
+                    Column(Modifier.padding(bottom = contentPadding.calculateBottomPadding())) { footer() }
+                }
+            },
             topBar = {
-                if (onBack != null) {
-                    LargeTopAppBar(
-                        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        navigationIcon = {
-                            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
-                        },
-                        actions = actions,
-                        scrollBehavior = behavior,
-                        colors = barColors,
-                    )
-                } else {
-                    TopAppBar(
-                        title = { Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        actions = actions,
-                        scrollBehavior = behavior,
-                        colors = barColors,
-                    )
+                val showAppBar = onBack != null || showTitle
+                val insets = if (showAppBar) Modifier else Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets)
+                Column(Modifier.background(MaterialTheme.colorScheme.surface).then(insets)) {
+                    if (onBack != null) {
+                        LargeTopAppBar(
+                            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            navigationIcon = {
+                                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
+                            },
+                            actions = actions,
+                            scrollBehavior = behavior,
+                            colors = barColors,
+                        )
+                    } else if (showTitle) {
+                        TopAppBar(
+                            title = { Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            actions = actions,
+                            scrollBehavior = behavior,
+                            colors = barColors,
+                        )
+                    }
+                    header?.invoke()
                 }
             },
         ) { inner ->
@@ -101,7 +121,7 @@ fun LagrangeScreen(
                     start = Spacing.gutter,
                     end = Spacing.gutter,
                     top = inner.calculateTopPadding() + Spacing.xs,
-                    bottom = contentPadding.calculateBottomPadding() + Spacing.xxxl,
+                    bottom = (if (footer == null) contentPadding else inner).calculateBottomPadding() + Spacing.xxxl,
                 ),
                 verticalArrangement = Arrangement.spacedBy(itemSpacing),
             ) {

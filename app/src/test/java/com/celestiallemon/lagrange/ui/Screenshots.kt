@@ -26,6 +26,10 @@ fun ComposeContentTestRule.snapshot(name: String, dark: Boolean = false, content
         }
     }
     mainClock.advanceTimeBy(3_000)
+    captureScreenshot(name)
+}
+
+fun ComposeContentTestRule.captureScreenshot(name: String) {
     waitForIdle()
     val bitmap = onRoot().captureToImage().asAndroidBitmap()
     val dir = File(System.getProperty("user.dir"), "build/screenshots").apply { mkdirs() }
