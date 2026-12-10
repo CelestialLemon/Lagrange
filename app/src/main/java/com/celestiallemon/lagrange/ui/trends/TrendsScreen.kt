@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDropDown
@@ -22,13 +24,16 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -50,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.celestiallemon.lagrange.data.TrendDataset
 import com.celestiallemon.lagrange.data.db.AppCategory
 import com.celestiallemon.lagrange.domain.AppRow
 import com.celestiallemon.lagrange.domain.AppSort
@@ -58,6 +64,7 @@ import com.celestiallemon.lagrange.domain.DayBreakdown
 import com.celestiallemon.lagrange.domain.DayQuality
 import com.celestiallemon.lagrange.domain.TrendMetric
 import com.celestiallemon.lagrange.domain.TrendReport
+import com.celestiallemon.lagrange.domain.TrendWindow
 import com.celestiallemon.lagrange.domain.WindowKind
 import com.celestiallemon.lagrange.ui.components.AppIcon
 import com.celestiallemon.lagrange.ui.components.Banner
@@ -114,7 +121,7 @@ class TrendsUiModel(
 )
 
 class TrendsActions(
-    val onWindow: (com.celestiallemon.lagrange.domain.TrendWindow) -> Unit = {},
+    val onWindow: (TrendWindow) -> Unit = {},
     val onMetric: (TrendMetric) -> Unit = {},
     val onQuery: (String) -> Unit = {},
     val onCategory: (AppCategory?) -> Unit = {},
@@ -140,28 +147,44 @@ fun TrendsScreen(padding: PaddingValues, onOpenApp: (Long) -> Unit, onOpenDay: (
     )
 }
 
+private enum class TrendsView(val label: String) {
+    DAILY("Daily"),
+    WEEKDAYS("Weekdays"),
+    APPS("Apps"),
+}
+
 @Composable
 fun TrendsContent(model: TrendsUiModel, padding: PaddingValues, actions: TrendsActions) {
+    var view by rememberSaveable { mutableStateOf(TrendsView.DAILY) }
+    val dailyList = rememberLazyListState()
+    val weekdaysList = rememberLazyListState()
+    val appsList = rememberLazyListState()
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    // Off by default: with stacked bars, a trend line is one more thing to read. One tap turns it on.
+    // Moving averages are opt-in so the stacked bars are easier to read.
     var ma7 by rememberSaveable { mutableStateOf(false) }
     var ma28 by rememberSaveable { mutableStateOf(false) }
     var appsShown by rememberSaveable { mutableIntStateOf(APPS_PAGE) }
     var daysShown by rememberSaveable { mutableIntStateOf(DAYS_PAGE) }
     val ui = model.ui
-    val loaded = ui.overview
+    val data = ui.overview?.data
     val r = model.report
 
-    LagrangeScreen(title = "Trends", contentPadding = padding) {
-        item("window") {
-            // The chips show the window asked for; the range line under them is the one the figures below are for.
-            WindowChips(
-                ui.requested, loaded?.data?.today, loaded?.data?.earliest,
-                onWindow = { actions.onWindow(it); selected = null },
-                range = loaded?.data?.range,
-                modifier = Modifier.rise(0),
-            )
-        }
+    LagrangeScreen(
+        title = "Trends",
+        contentPadding = padding,
+        listState = when (view) {
+            TrendsView.DAILY -> dailyList
+            TrendsView.WEEKDAYS -> weekdaysList
+            TrendsView.APPS -> appsList
+        },
+        header = {
+            TrendsTabs(view, onView = { view = it })
+            TrendsRangeControl(ui, onWindow = {
+                if (it != ui.requested) selected = null
+                actions.onWindow(it)
+            })
+        },
+    ) {
         item("status") {
             Column {
                 AnimatedVisibility(ui.loading && r != null, enter = Transitions.reveal, exit = Transitions.conceal) {
@@ -183,91 +206,146 @@ fun TrendsContent(model: TrendsUiModel, padding: PaddingValues, actions: TrendsA
             return@LagrangeScreen
         }
 
-        item("hero") { TrendsHero(r, model.metric, loaded?.data?.window?.kind == WindowKind.ALL, actions.onMetric, Modifier.rise(1)) }
-        item("chart") {
-            val bar = barColor(r.metric)
-            val selectedDate = selected?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-            ChartPanel(
-                r, bar, ma7, ma28, { ma7 = !ma7 }, { ma28 = !ma28 }, selectedDate, { selected = it?.toString() }, actions.onMetric,
-                days = loaded?.data?.days.orEmpty(),
-                onOpenDay = actions.onOpenDay,
-                modifier = Modifier.rise(2),
+        when (view) {
+            TrendsView.DAILY -> dailyTrends(
+                model, r, data, actions,
+                selected?.let { LocalDate.parse(it) }, { selected = it?.toString() },
+                ma7, ma28, { ma7 = !ma7 }, { ma28 = !ma28 },
+                daysShown, { daysShown += DAYS_PAGE * 2 },
+            )
+            TrendsView.WEEKDAYS -> item("weekdays") {
+                WeekdayTrends(r, model.metric, actions.onMetric)
+            }
+            TrendsView.APPS -> appTrends(
+                model, actions, appsShown,
+                onResetApps = { appsShown = APPS_PAGE },
+                onShowMoreApps = { appsShown += APPS_PAGE },
             )
         }
-        item("coverage") {
-            Row(Modifier.rise(3).padding(horizontal = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
-                CoverageLegend(
-                    r.coveredDays, r.partialDays, r.noDataDays, r.inProgressDays,
-                    if (r.metric == TrendMetric.ACTIVE_USAGE) categoryColor(AppCategory.NEUTRAL) else barColor(r.metric),
-                    Modifier.weight(1f),
-                )
-                InfoButton(
-                    Info(
-                        "Covered, partial and missing days",
-                        "A covered day was recorded from start to end. A partial day had a gap in recording (the phone was " +
-                            "off, or Lagrange was stopped): its bar shows what was seen, hatched, and it never enters an average " +
-                            "or comparison. A day with no data is left empty rather than drawn as zero.\n\n" +
-                            "Averages and the change against the previous period only use covered days, and only when each " +
-                            "side has enough of them." + (deltaDetail(r.delta, r.metric.unit)?.let { "\n\n$it" } ?: ""),
-                    ),
-                )
-            }
-        }
-        item("split") {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                SectionHeader("Weekdays and weekends", supporting = "${r.metric.label}, average per covered day")
-                WeekSplitContent(r.split, r.metric.unit, barColor(r.metric))
-            }
-        }
+    }
+}
 
-        // Day by day, newest first: the way into any single day of history.
-        val data = loaded?.data
-        val history = data?.range?.dates()?.asReversed()?.mapNotNull { data.days[it] }?.filter { it.quality != DayQuality.NO_DATA }.orEmpty()
-        if (history.isNotEmpty()) {
-            item("history-header") {
-                SectionHeader("Day by day", supporting = "Tap a day for every app you used")
-            }
-            items(history.take(daysShown), key = { "day-${it.date}" }) { d ->
-                DayHistoryRow(d, data?.today, onClick = { actions.onOpenDay(d.date) })
-            }
-            if (history.size > daysShown) {
-                item("history-more") {
-                    TextButton(onClick = { daysShown += DAYS_PAGE * 2 }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Show ${minOf(DAYS_PAGE * 2, history.size - daysShown)} more days")
-                    }
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TrendsTabs(view: TrendsView, onView: (TrendsView) -> Unit) {
+    SecondaryTabRow(selectedTabIndex = view.ordinal) {
+        TrendsView.entries.forEach { tab ->
+            Tab(
+                selected = view == tab,
+                onClick = { onView(tab) },
+                text = { Text(tab.label) },
+            )
+        }
+    }
+}
+
+private fun LazyListScope.dailyTrends(
+    model: TrendsUiModel,
+    r: TrendReport,
+    data: TrendDataset?,
+    actions: TrendsActions,
+    selected: LocalDate?,
+    onSelect: (LocalDate?) -> Unit,
+    ma7: Boolean,
+    ma28: Boolean,
+    toggle7: () -> Unit,
+    toggle28: () -> Unit,
+    daysShown: Int,
+    onShowMoreDays: () -> Unit,
+) {
+    item("hero") { TrendsHero(r, model.metric, data?.window?.kind == WindowKind.ALL, actions.onMetric, Modifier.rise(1)) }
+    item("chart") {
+        val bar = barColor(r.metric)
+        ChartPanel(
+            r, bar, ma7, ma28, toggle7, toggle28, selected, onSelect, actions.onMetric,
+            days = data?.days.orEmpty(),
+            onOpenDay = actions.onOpenDay,
+            modifier = Modifier.rise(2),
+        )
+    }
+    item("coverage") {
+        Row(Modifier.rise(3).padding(horizontal = Spacing.xs), verticalAlignment = Alignment.CenterVertically) {
+            CoverageLegend(
+                r.coveredDays, r.partialDays, r.noDataDays, r.inProgressDays,
+                if (r.metric == TrendMetric.ACTIVE_USAGE) categoryColor(AppCategory.NEUTRAL) else barColor(r.metric),
+                Modifier.weight(1f),
+            )
+            InfoButton(
+                Info(
+                    "Covered, partial and missing days",
+                    "A covered day was recorded from start to end. A partial day had a gap in recording (the phone was " +
+                        "off, or Lagrange was stopped): its bar shows what was seen, hatched, and it never enters an average " +
+                        "or comparison. A day with no data is left empty rather than drawn as zero.\n\n" +
+                        "Averages and the change against the previous period only use covered days, and only when each " +
+                        "side has enough of them." + (deltaDetail(r.delta, r.metric.unit)?.let { "\n\n$it" } ?: ""),
+                ),
+            )
+        }
+    }
+    // Day by day, newest first: the way into any single day of history.
+    val history = data?.range?.dates()?.asReversed()?.mapNotNull { data.days[it] }?.filter { it.quality != DayQuality.NO_DATA }.orEmpty()
+    if (history.isNotEmpty()) {
+        item("history-header") {
+            SectionHeader("Day by day", supporting = "Tap a day for every app you used")
+        }
+        items(history.take(daysShown), key = { "day-${it.date}" }) { d ->
+            DayHistoryRow(d, data?.today, onClick = { actions.onOpenDay(d.date) })
+        }
+        if (history.size > daysShown) {
+            item("history-more") {
+                TextButton(onClick = { onShowMoreDays() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Show ${minOf(DAYS_PAGE * 2, history.size - daysShown)} more days")
                 }
             }
         }
+    }
+}
 
-        val all = loaded?.apps ?: return@LagrangeScreen
-        val list = model.apps.orEmpty()
-        item("apps-header") {
-            AppsHeader(
-                count = list.size,
-                query = model.query,
-                onQuery = { actions.onQuery(it); appsShown = APPS_PAGE },
-                category = model.category,
-                onCategory = { actions.onCategory(it); appsShown = APPS_PAGE },
-                sort = model.sort,
-                onSort = actions.onSort,
-                categories = all.map { it.meta.category }.distinct(),
+@Composable
+private fun WeekdayTrends(report: TrendReport, metric: TrendMetric, onMetric: (TrendMetric) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        SectionHeader("Weekdays and weekends", supporting = "Average per covered day")
+        TrendsMetricMenu(metric, onMetric)
+        PickupMetricToggle(report.metric, onMetric)
+        WeekSplitContent(report.split, report.metric.unit, barColor(report.metric))
+    }
+}
+
+private fun LazyListScope.appTrends(
+    model: TrendsUiModel,
+    actions: TrendsActions,
+    appsShown: Int,
+    onResetApps: () -> Unit,
+    onShowMoreApps: () -> Unit,
+) {
+    val all = model.ui.overview?.apps ?: return
+    val list = model.apps.orEmpty()
+    item("apps-header") {
+        AppsHeader(
+            count = list.size,
+            query = model.query,
+            onQuery = { actions.onQuery(it); onResetApps() },
+            category = model.category,
+            onCategory = { actions.onCategory(it); onResetApps() },
+            sort = model.sort,
+            onSort = actions.onSort,
+            categories = all.map { it.meta.category }.distinct(),
+        )
+    }
+    if (list.isEmpty()) {
+        item("apps-empty") {
+            Text(
+                if (all.isEmpty()) "No app usage in this window yet." else "No apps match.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(Spacing.l),
             )
         }
-        if (list.isEmpty()) {
-            item("apps-empty") {
-                Text(
-                    if (all.isEmpty()) "No app usage in this window yet." else "No apps match.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(Spacing.l),
-                )
-            }
-        }
-        items(list.take(appsShown), key = { "app-${it.meta.pkgId}" }) { row -> AppRowItem(row, onClick = { actions.onOpenApp(row.meta.pkgId) }) }
-        if (list.size > appsShown) {
-            item("apps-more") {
-                TextButton(onClick = { appsShown += APPS_PAGE }, modifier = Modifier.fillMaxWidth()) { Text("Show ${minOf(APPS_PAGE, list.size - appsShown)} more") }
-            }
+    }
+    items(list.take(appsShown), key = { "app-${it.meta.pkgId}" }) { row -> AppRowItem(row, onClick = { actions.onOpenApp(row.meta.pkgId) }) }
+    if (list.size > appsShown) {
+        item("apps-more") {
+            TextButton(onClick = { onShowMoreApps() }, modifier = Modifier.fillMaxWidth()) { Text("Show ${minOf(APPS_PAGE, list.size - appsShown)} more") }
         }
     }
 }
@@ -282,20 +360,8 @@ private fun barColor(metric: TrendMetric): Color = when (metric) {
 /** The answer for this window: the metric (a menu), its daily average, and how that compares. */
 @Composable
 private fun TrendsHero(r: TrendReport, metric: TrendMetric, allTime: Boolean, onMetric: (TrendMetric) -> Unit, modifier: Modifier) {
-    var menu by remember { mutableStateOf(false) }
-    val choice = MetricChoice.of(metric)
     Column(modifier.padding(top = Spacing.l, bottom = Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-        Box {
-            TextButton(onClick = { menu = true }, contentPadding = PaddingValues(start = 0.dp, end = Spacing.s)) {
-                Text(choice.label, style = MaterialTheme.typography.titleMedium)
-                Icon(Icons.Outlined.ArrowDropDown, contentDescription = "Change metric")
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                MetricChoice.entries.forEach { c ->
-                    DropdownMenuItem(text = { Text(c.label) }, onClick = { menu = false; onMetric(c.metrics.first()) })
-                }
-            }
-        }
+        TrendsMetricMenu(metric, onMetric)
         Row(verticalAlignment = Alignment.Bottom) {
             RollingText(r.coveredMean?.let { formatMetric(it, r.metric.unit) } ?: "–", NumberStyles.hero)
             Spacer(Modifier.width(Spacing.s))
@@ -307,6 +373,41 @@ private fun TrendsHero(r: TrendReport, metric: TrendMetric, allTime: Boolean, on
             )
         }
         DeltaLine(r.delta, r.metric.unit, r.metric.higherIsBetter, allTime)
+    }
+}
+
+@Composable
+private fun TrendsMetricMenu(metric: TrendMetric, onMetric: (TrendMetric) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { menu = true }, contentPadding = PaddingValues(start = 0.dp, end = Spacing.s)) {
+            Text(MetricChoice.of(metric).label, style = MaterialTheme.typography.titleMedium)
+            Icon(Icons.Outlined.ArrowDropDown, contentDescription = "Change metric")
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            MetricChoice.entries.forEach { choice ->
+                DropdownMenuItem(
+                    text = { Text(choice.label) },
+                    onClick = {
+                        menu = false
+                        onMetric(choice.metrics.first())
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickupMetricToggle(metric: TrendMetric, onMetric: (TrendMetric) -> Unit) {
+    if (metric == TrendMetric.PHYSICAL_PICKUPS || metric == TrendMetric.EPISODES) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf(TrendMetric.PHYSICAL_PICKUPS, TrendMetric.EPISODES).forEachIndexed { i, m ->
+                SegmentedButton(selected = metric == m, onClick = { onMetric(m) }, shape = SegmentedButtonDefaults.itemShape(i, 2)) {
+                    Text(if (m == TrendMetric.EPISODES) "Sessions" else m.label)
+                }
+            }
+        }
     }
 }
 
@@ -335,15 +436,7 @@ private fun ChartPanel(
     val budget = r.points.lastOrNull { it.reference != null }?.reference
     val refLabel = budget?.let { "Budget ${formatDurationShort(it.toLong())}" }
     Panel(modifier, spacing = Spacing.m) {
-        if (metric == TrendMetric.PHYSICAL_PICKUPS || metric == TrendMetric.EPISODES) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                listOf(TrendMetric.PHYSICAL_PICKUPS, TrendMetric.EPISODES).forEachIndexed { i, m ->
-                    SegmentedButton(selected = metric == m, onClick = { onMetric(m) }, shape = SegmentedButtonDefaults.itemShape(i, 2)) {
-                        Text(if (m == TrendMetric.EPISODES) "Sessions" else m.label)
-                    }
-                }
-            }
-        }
+        PickupMetricToggle(metric, onMetric)
         TrendChart(
             points = r.points,
             unit = metric.unit,
@@ -399,7 +492,7 @@ private fun AppsHeader(
     var sortMenu by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SectionHeader("Apps", supporting = "$count in this window", modifier = Modifier.weight(1f))
+            SectionHeader("App usage", supporting = "$count in this window", modifier = Modifier.weight(1f))
             Box(Modifier.padding(top = Spacing.xl)) {
                 TextButton(onClick = { sortMenu = true }) {
                     Icon(Icons.Outlined.Sort, null, Modifier.size(18.dp))

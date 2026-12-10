@@ -1,6 +1,8 @@
 package com.celestiallemon.lagrange.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -52,6 +54,8 @@ fun LagrangeScreen(
     itemSpacing: androidx.compose.ui.unit.Dp = Spacing.s,
     /** Top bar icons: a screen's one or two global actions. */
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+    /** Screen-specific controls that stay below the title while the list scrolls. */
+    header: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val barState = rememberTopAppBarState()
@@ -75,23 +79,26 @@ fun LagrangeScreen(
             containerColor = MaterialTheme.colorScheme.surface,
             contentWindowInsets = WindowInsets(0.dp),
             topBar = {
-                if (onBack != null) {
-                    LargeTopAppBar(
-                        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        navigationIcon = {
-                            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
-                        },
-                        actions = actions,
-                        scrollBehavior = behavior,
-                        colors = barColors,
-                    )
-                } else {
-                    TopAppBar(
-                        title = { Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        actions = actions,
-                        scrollBehavior = behavior,
-                        colors = barColors,
-                    )
+                Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+                    if (onBack != null) {
+                        LargeTopAppBar(
+                            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            navigationIcon = {
+                                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back") }
+                            },
+                            actions = actions,
+                            scrollBehavior = behavior,
+                            colors = barColors,
+                        )
+                    } else {
+                        TopAppBar(
+                            title = { Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            actions = actions,
+                            scrollBehavior = behavior,
+                            colors = barColors,
+                        )
+                    }
+                    header?.invoke()
                 }
             },
         ) { inner ->
