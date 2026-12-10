@@ -74,18 +74,38 @@ class DayHistoryUiTest {
     }
 
     @Test
-    fun `Trends lists days newest first and opens one`() {
+    fun `Trends opens a chosen calendar day through the chart`() {
         var opened: LocalDate? = null
+        val model = f.trends(TrendMetric.GLANCES)
+        val yesterday = f.date.minusDays(1)
+        val rollup = requireNotNull(model.ui.overview).data.days.getValue(yesterday)
         compose.setContent {
             LagrangeTheme {
-                TrendsContent(f.trends(TrendMetric.ACTIVE_USAGE), PaddingValues(), TrendsActions(onOpenDay = { opened = it }))
+                LagrangeShellContent(
+                    attention = false,
+                    todayContent = { _, _ -> Text("Today body") },
+                    trendsContent = { padding, _, _ ->
+                        TrendsContent(model, padding, TrendsActions(onOpenDay = { opened = it }))
+                    },
+                    settingsContent = { _, _, _, _ -> Text("Settings body") },
+                )
             }
         }
-        scrollTo("Day by day")
-        scrollTo("Yesterday")
-        compose.onNodeWithText("Yesterday").performClick()
-        assertEquals(f.date.minusDays(1), opened)
-        compose.onNodeWithText("Screen time by category").assertExists()
+        compose.onNode(hasText("Trends") and isSelectable()).performClick()
+        scrollTo("Choose day")
+        compose.onNodeWithText("Choose day").performClick()
+        compose.onNodeWithText(yesterday.dayOfMonth.toString(), useUnmergedTree = true).performClick()
+        compose.onNodeWithText("Show day").performClick()
+
+        scrollTo("See this day")
+        compose.onNodeWithText("Yesterday").assertExists()
+        compose.onNodeWithText("${formatDurationShort(rollup.activeMs)} screen time · ${rollup.pickups} pickups").assertExists()
+        compose.onNodeWithText("See this day").performClick()
+        assertEquals(yesterday, opened)
+        compose.onNodeWithText("Day by day").assertDoesNotExist()
+        compose.onNode(hasText("Weekdays") and isSelectable()).performClick()
+        scrollTo("Weekdays and weekends")
+        compose.onNodeWithText("Weekdays and weekends").assertExists()
     }
 
     @Test
